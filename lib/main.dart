@@ -1,7 +1,7 @@
 // Developer area — incorrect changes here may expose private user data or break login. Do not edit unless you understand the change.
 //
 // ==============================================================================
-// PSSM ODISHA COORDINATOR HUB - APP ENTRYPOINT & BOOTSTRAP
+// PSSM ODISHA DHYAN PRACHARAK - APP ENTRYPOINT & BOOTSTRAP
 // ==============================================================================
 //
 // What this file does:
@@ -42,7 +42,7 @@ void main() async {
   );
 }
 
-/// Root Application Widget for PSSM Odisha Coordinator Hub.
+/// Root Application Widget for PSSM Odisha Dhyan Pracharak.
 class PssmOdishaApp extends ConsumerWidget {
   const PssmOdishaApp({super.key});
 

@@ -17,10 +17,12 @@
 // Breaking routing configuration can cause white screens, broken back buttons,
 // or accidental bypass of login screens.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../config/env.dart';
+import '../core/constants/app_constants.dart';
 import '../features/admin/presentation/admin_applications_screen.dart';
 import '../features/admin/presentation/admin_screen.dart';
 import '../features/admin/presentation/admin_users_screen.dart';
@@ -36,13 +38,16 @@ import '../features/events/presentation/events_screen.dart';
 import '../features/people/presentation/people_screen.dart';
 import '../features/prachar/presentation/prachar_form_screen.dart';
 import '../features/prachar/presentation/prachar_screen.dart';
+import '../features/profile/presentation/id_card_screen.dart';
 import '../features/profile/presentation/my_profile_screen.dart';
+import '../features/splash/presentation/missing_configuration_screen.dart';
 import '../features/splash/presentation/splash_screen.dart';
 import '../features/materials/presentation/materials_catalogue_screen.dart';
 import '../features/materials/presentation/material_stock_screen.dart';
 import '../features/materials/presentation/material_request_form_screen.dart';
 import '../features/materials/presentation/material_requests_screen.dart';
 import '../features/materials/presentation/material_transactions_screen.dart';
+import '../models/app_user.dart';
 import '../models/center_model.dart';
 import '../models/event_model.dart';
 import '../models/material_model.dart';
@@ -62,6 +67,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final isUnapproved = state.uri.path == RoutePaths.unapproved;
       final isJoin = state.uri.path == RoutePaths.join;
       final isRestricted = state.uri.path == RoutePaths.restricted;
+      final isConfigMissing = state.uri.path == RoutePaths.configMissing;
+
+      // Allow missing configuration screen without redirect loops
+      if (isConfigMissing) return null;
+
+      // In production release builds, if Supabase backend is not configured, block app and show config screen
+      if (kReleaseMode && !Env.hasValidSupabaseCredentials) {
+        return RoutePaths.configMissing;
+      }
 
       // Allow splash screen to execute its initial check uninterrupted
       if (isSplash) return null;
@@ -115,19 +129,42 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       if (state.uri.path.startsWith('/admin')) {
         final profileAsync = ref.read(currentUserProfileProvider);
         final profile = profileAsync.valueOrNull;
-        if (profile != null) {
-          if (state.uri.path == RoutePaths.adminApplications) {
-            final canViewApps = profile.isStateAdmin ||
-                (profile.isDistrictCoordinator && profile.canReviewDistrictApplications);
-            if (!canViewApps) {
-              return RoutePaths.restricted;
-            }
-          } else {
-            // General admin routes (/admin, /admin/users) require State Administrator role
-            if (!profile.isStateAdmin) {
-              return RoutePaths.restricted;
-            }
+
+        // If profile is not loaded or user is not active/approved, block direct access
+        if (profile == null || !profile.isApproved) {
+          return RoutePaths.restricted;
+        }
+
+        if (state.uri.path == RoutePaths.adminApplications) {
+          final canViewApps = profile.isStateAdmin ||
+              (profile.isDistrictCoordinator && profile.canReviewDistrictApplications);
+          if (!canViewApps) {
+            return RoutePaths.restricted;
           }
+        } else {
+          // General admin routes (/admin, /admin/users) require State Administrator role
+          if (!profile.isStateAdmin) {
+            return RoutePaths.restricted;
+          }
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Phase 8 Materials Module Deactivation Guard:
+      // When AppConstants.materialsModuleEnabled is false:
+      // Redirect all material routes to the dashboard for EVERY role,
+      // including State Admin, so direct URLs cannot reach them.
+      // -----------------------------------------------------------------------
+      if (!AppConstants.materialsModuleEnabled) {
+        final path = state.uri.path;
+        if (path == RoutePaths.materials ||
+            path.startsWith('/materials') ||
+            path == '/material-stock' ||
+            path == '/material-requests' ||
+            path == '/material-request-new' ||
+            path == '/material-transactions' ||
+            path.startsWith('/material-')) {
+          return RoutePaths.dashboard;
         }
       }
 
@@ -162,6 +199,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.restricted,
         builder: (context, state) => const AccessRestrictedScreen(),
+      ),
+
+      // 2d. Missing Backend Configuration Screen (Release mode when credentials absent)
+      GoRoute(
+        path: RoutePaths.configMissing,
+        builder: (context, state) => const MissingConfigurationScreen(),
       ),
 
       // 3. Central Coordinator Dashboard
@@ -236,10 +279,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const PeopleScreen(),
       ),
 
-      // 7a. My Profile Management (Edit name & phone)
+      // 7a. My Profile Management (Edit personal details)
       GoRoute(
         path: RoutePaths.profile,
         builder: (context, state) => const MyProfileScreen(),
+      ),
+
+      // 7b. My PSSM Digital ID Card
+      GoRoute(
+        path: RoutePaths.idCard,
+        builder: (context, state) => IdCardScreen(
+          targetUser: state.extra as AppUser?,
+          targetUserId: state.uri.queryParameters['userId'],
+        ),
       ),
 
       // 8. State Admin Operations Queue
@@ -282,6 +334,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.materialTransactions,
         builder: (context, state) => const MaterialTransactionsScreen(),
+      ),
+
+      // Direct URL aliases for Phase 8 paths
+      GoRoute(
+        path: '/material-stock',
+        redirect: (context, state) => RoutePaths.materialStock,
+      ),
+      GoRoute(
+        path: '/material-requests',
+        redirect: (context, state) => RoutePaths.materialRequests,
+      ),
+      GoRoute(
+        path: '/material-request-new',
+        redirect: (context, state) => RoutePaths.addMaterialRequest,
+      ),
+      GoRoute(
+        path: '/material-transactions',
+        redirect: (context, state) => RoutePaths.materialTransactions,
       ),
     ],
 

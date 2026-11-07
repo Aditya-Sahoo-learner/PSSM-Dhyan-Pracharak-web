@@ -19,6 +19,7 @@
 // Safe to customize card headings, help text, and instructions.
 // Do NOT remove form validation or auth provider calls without technical help.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -102,8 +103,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  /// Fast-track entry into Demo Mode for developers and reviewers
+  /// Fast-track entry into Demo Mode for developers and reviewers (Debug/Testing only)
   void _handleEnterDemoMode() {
+    if (kReleaseMode) return;
     ref.read(authServiceProvider).enterDemoMode(_demoRole);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -120,7 +122,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
-        title: const Text('Coordinator Sign In'),
+        title: const Text('PSSM Odisha Dhyan Pracharak'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.go(RoutePaths.dashboard),
@@ -158,7 +160,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                     // [CUSTOMIZE HERE] Sign In Heading & Subtitle
                     const Text(
-                      'PSSM Odisha Portal Sign In',
+                      'PSSM Odisha Dhyan Pracharak',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 20,
@@ -298,62 +300,63 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ),
 
-                    const Divider(height: 32),
-
                     // ---------------------------------------------------------
-                    // Demo Mode Section (Active when evaluating or offline)
+                    // Demo Mode Section (Active when evaluating or offline in Debug)
                     // ---------------------------------------------------------
-                    Row(
-                      children: [
-                        Icon(
-                          isLiveAvailable ? Icons.toggle_on_outlined : Icons.info_outline,
-                          size: 16,
-                          color: AppColors.saffronPrimary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          isLiveAvailable ? 'Live Backend Connected' : 'Offline Demo Mode Active',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
+                    if (!kReleaseMode) ...[
+                      const Divider(height: 32),
+                      Row(
+                        children: [
+                          Icon(
+                            isLiveAvailable ? Icons.toggle_on_outlined : Icons.info_outline,
+                            size: 16,
+                            color: AppColors.saffronPrimary,
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Preview the portal with different coordinator permissions:',
-                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                    const SizedBox(height: 10),
+                          const SizedBox(width: 6),
+                          Text(
+                            isLiveAvailable ? 'Live Backend Connected' : 'Offline Demo Mode Active',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Preview the portal with different coordinator permissions:',
+                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(height: 10),
 
-                    // Role selector chips for demo mode
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: UserRole.values.map((role) {
-                        final isSelected = role == _demoRole;
-                        return ChoiceChip(
-                          label: Text(role.displayName),
-                          selected: isSelected,
-                          selectedColor: AppColors.saffronContainer,
-                          onSelected: (val) {
-                            if (val) setState(() => _demoRole = role);
-                          },
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 10),
-                    RoleBadge(role: _demoRole),
-                    const SizedBox(height: 16),
+                      // Role selector chips for demo mode
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: UserRole.values.map((role) {
+                          final isSelected = role == _demoRole;
+                          return ChoiceChip(
+                            label: Text(role.displayName),
+                            selected: isSelected,
+                            selectedColor: AppColors.saffronContainer,
+                            onSelected: (val) {
+                              if (val) setState(() => _demoRole = role);
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 10),
+                      RoleBadge(role: _demoRole),
+                      const SizedBox(height: 16),
 
-                    AppButton(
-                      label: 'Continue in Demo Mode',
-                      isOutlined: true,
-                      icon: Icons.login_rounded,
-                      onPressed: _handleEnterDemoMode,
-                    ),
+                      AppButton(
+                        label: 'Continue in Demo Mode',
+                        isOutlined: true,
+                        icon: Icons.login_rounded,
+                        onPressed: _handleEnterDemoMode,
+                      ),
+                    ],
                   ],
                 ),
               ),

@@ -29,9 +29,11 @@ abstract class RoutePaths {
   static const String addEvent = '/events/new'; // Schedule a new meditation event
   static const String editEvent = '/events/edit'; // Edit an existing event
   static const String people = '/people'; // Directory of Masters and Volunteers
-  static const String profile = '/profile'; // My Profile screen (edit name & phone)
+  static const String profile = '/profile'; // My Profile screen (edit personal details)
+  static const String idCard = '/id-card'; // My PSSM ID Card (Digital Member Identity)
   static const String unapproved = '/unapproved'; // Access not yet approved screen
   static const String restricted = '/restricted'; // Unauthorized access attempt page
+  static const String configMissing = '/config-missing'; // Missing backend configuration screen (release mode)
   static const String join = '/join'; // Public "Join PSSM Odisha" interest registration (no sign-in required)
   static const String admin = '/admin'; // State Admin approval queue
   static const String adminUsers = '/admin/users'; // State Admin user management & coordinator onboarding

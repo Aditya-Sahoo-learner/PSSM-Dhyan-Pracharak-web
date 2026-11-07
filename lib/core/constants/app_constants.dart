@@ -1,5 +1,5 @@
 // ==============================================================================
-// PSSM ODISHA COORDINATOR HUB - APP CONSTANTS & BASIC SETTINGS
+// PSSM ODISHA DHYAN PRACHARAK - APP CONSTANTS & BASIC SETTINGS
 // ==============================================================================
 //
 // What this file does:
@@ -21,14 +21,21 @@ abstract class AppConstants {
   // [CUSTOMIZE HERE] App Identity & Text Displayed on Screens
   // ---------------------------------------------------------------------------
   // You can safely change the text inside the quotation marks:
-  static const String appName = 'PSSM Odisha Coordinator Hub';
-  static const String appShortName = 'PSSM Odisha';
-  static const String appVersion = '1.0.0 (Phase 8 Active)';
+  static const String appName = 'PSSM Odisha Dhyan Pracharak';
+  static const String appShortName = 'Dhyan Pracharak';
+  static const String appVersion = '1.0.0 (Core Team Pilot)';
   static const String pssmTagline = 'Pyramid Spiritual Societies Movement - Odisha';
 
   // ---------------------------------------------------------------------------
   // [CUSTOMIZE HERE] Materials & Literature Settings (Phase 8)
   // ---------------------------------------------------------------------------
+  /// Feature flag to temporarily deactivate or re-enable the Phase 8 Materials,
+  /// Literature, and Distribution module.
+  /// Setting this flag to true re-enables the module (drawer navigation, dashboard
+  /// widgets, routes, and services). Setting it to false safely hides all UI and
+  /// redirects material routes to the dashboard.
+  static const bool materialsModuleEnabled = false;
+
   static const String stateHqDistrict = 'State HQ';
   static const int defaultMinimumStockThreshold = 50;
 
@@ -118,8 +125,12 @@ abstract class AppConstants {
   // Allowed file extensions for field photo proofs:
   static const List<String> allowedPhotoExtensions = ['jpg', 'jpeg', 'png', 'webp'];
 
-  // Supabase private storage bucket name:
+  // Supabase private storage bucket names:
   static const String pracharPhotosBucket = 'prachar-photos';
+  static const String profilePhotosBucket = 'profile-photos';
+
+  // Default compression quality (0-100):
+  static const int defaultPhotoQuality = 80;
 
   // Duration in seconds for time-limited signed URLs (1 hour = 3600 seconds):
   static const int photoSignedUrlDurationSeconds = 3600;

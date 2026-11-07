@@ -1,11 +1,11 @@
 {
-  "name": "PSSM Odisha Coordinator Hub",
-  "short_name": "PSSM Odisha",
+  "name": "PSSM Odisha Dhyan Pracharak",
+  "short_name": "Dhyan Pracharak",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#FFFFFF",
   "theme_color": "#E65100",
-  "description": "Mobile-first operations portal for Pyramid Spiritual Societies Movement (PSSM) Odisha.",
+  "description": "Mobile-first operations portal for Pyramid Spiritual Societies Movement (PSSM) Odisha Dhyan Pracharak.",
   "orientation": "portrait-primary",
   "prefer_related_applications": false,
   "icons": [

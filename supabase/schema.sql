@@ -1772,8 +1772,8 @@ END;
 $$;
 
 -- Execution granted ONLY to anon and authenticated for public submissions
-REVOKE ALL ON FUNCTION public.submit_public_interest_application FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.submit_public_interest_application TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.submit_public_interest_application(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.submit_public_interest_application(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, TEXT) TO anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.admin_update_application_status(
   p_application_id UUID,
@@ -1850,8 +1850,8 @@ END;
 $$;
 
 -- Anonymous users CANNOT call internal administrative RPCs!
-REVOKE ALL ON FUNCTION public.admin_update_application_status FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_update_application_status TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_update_application_status(UUID, TEXT, TEXT, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_update_application_status(UUID, TEXT, TEXT, UUID) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.admin_convert_application_to_invitation(
   p_application_id UUID,
@@ -1965,8 +1965,8 @@ END;
 $$;
 
 -- Anonymous users CANNOT call internal conversion RPC!
-REVOKE ALL ON FUNCTION public.admin_convert_application_to_invitation FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_convert_application_to_invitation TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_convert_application_to_invitation(UUID, TEXT, TEXT, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_convert_application_to_invitation(UUID, TEXT, TEXT, UUID) TO authenticated;
 
 
 -- ==============================================================================
@@ -2668,20 +2668,341 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.admin_add_or_adjust_stock FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_add_or_adjust_stock TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_add_or_adjust_stock(UUID, TEXT, UUID, INTEGER, TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_add_or_adjust_stock(UUID, TEXT, UUID, INTEGER, TEXT, TEXT) TO authenticated;
 
-REVOKE ALL ON FUNCTION public.admin_approve_material_request FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_approve_material_request TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_approve_material_request(UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_approve_material_request(UUID, TEXT) TO authenticated;
 
-REVOKE ALL ON FUNCTION public.admin_reject_material_request FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_reject_material_request TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_reject_material_request(UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_reject_material_request(UUID, TEXT) TO authenticated;
 
-REVOKE ALL ON FUNCTION public.user_cancel_material_request FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.user_cancel_material_request TO authenticated;
+REVOKE ALL ON FUNCTION public.user_cancel_material_request(UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.user_cancel_material_request(UUID, TEXT) TO authenticated;
 
-REVOKE ALL ON FUNCTION public.dispatch_material_stock FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.dispatch_material_stock TO authenticated;
+REVOKE ALL ON FUNCTION public.dispatch_material_stock(UUID, TEXT, UUID, TEXT, UUID, INTEGER, UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.dispatch_material_stock(UUID, TEXT, UUID, TEXT, UUID, INTEGER, UUID, TEXT) TO authenticated;
 
-REVOKE ALL ON FUNCTION public.confirm_material_receipt FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.confirm_material_receipt TO authenticated;
+REVOKE ALL ON FUNCTION public.confirm_material_receipt(UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.confirm_material_receipt(UUID, TEXT) TO authenticated;
+
+
+-- ==============================================================================
+-- 17. PRE-PILOT PART A: MEMBER ID, EXTENDED PROFILE FIELDS, & IMMUTABILITY
+-- ==============================================================================
+
+-- 17.1 Schema Extensions on public.profiles
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS member_id TEXT,
+  ADD COLUMN IF NOT EXISTS address TEXT,
+  ADD COLUMN IF NOT EXISTS preferred_language TEXT NOT NULL DEFAULT 'odia',
+  ADD COLUMN IF NOT EXISTS bio TEXT,
+  ADD COLUMN IF NOT EXISTS photo_path TEXT;
+
+ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_preferred_language_check;
+ALTER TABLE public.profiles ADD CONSTRAINT profiles_preferred_language_check
+  CHECK (preferred_language IN ('odia', 'hindi', 'english'));
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_member_id
+  ON public.profiles(member_id) WHERE member_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_profiles_lang ON public.profiles(preferred_language);
+
+-- 17.2 Member ID Sequence
+CREATE SEQUENCE IF NOT EXISTS public.member_id_seq START WITH 1 INCREMENT BY 1;
+
+-- 17.3 Automatic Member ID Assignment Trigger & Immutability Enforcement
+CREATE OR REPLACE FUNCTION public.handle_member_id_assignment()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_temp
+AS $$
+BEGIN
+  -- INSERT OPERATION
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.is_active = true THEN
+      NEW.member_id := 'PSSM-OD-' || lpad(nextval('public.member_id_seq')::text, 6, '0');
+    ELSE
+      NEW.member_id := NULL;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  -- UPDATE OPERATION
+  IF OLD.member_id IS NOT NULL AND NEW.member_id IS DISTINCT FROM OLD.member_id THEN
+    RAISE EXCEPTION 'Access denied: Member ID % is immutable and cannot be modified or cleared.', OLD.member_id;
+  END IF;
+
+  IF (OLD.member_id IS NULL OR OLD.member_id = '') AND NEW.is_active = true THEN
+    NEW.member_id := 'PSSM-OD-' || lpad(nextval('public.member_id_seq')::text, 6, '0');
+  END IF;
+
+  IF NEW.is_active = false AND (OLD.member_id IS NULL OR OLD.member_id = '') THEN
+    NEW.member_id := NULL;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trigger_assign_member_id ON public.profiles;
+CREATE TRIGGER trigger_assign_member_id
+  BEFORE INSERT OR UPDATE ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.handle_member_id_assignment();
+
+-- 17.4 Strengthen Profile Updates Guard
+CREATE OR REPLACE FUNCTION public.guard_profile_updates()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_temp
+AS $$
+BEGIN
+  IF OLD.member_id IS NOT NULL AND NEW.member_id IS DISTINCT FROM OLD.member_id THEN
+    RAISE EXCEPTION 'Access denied: Member ID is immutable and cannot be modified.';
+  END IF;
+
+  IF NOT public.is_state_admin() THEN
+    IF NEW.role IS DISTINCT FROM OLD.role THEN
+      RAISE EXCEPTION 'Access denied: You cannot change your own user role.';
+    END IF;
+
+    IF NEW.assigned_district IS DISTINCT FROM OLD.assigned_district THEN
+      RAISE EXCEPTION 'Access denied: You cannot change your assigned district.';
+    END IF;
+
+    IF NEW.assigned_center_id IS DISTINCT FROM OLD.assigned_center_id THEN
+      RAISE EXCEPTION 'Access denied: You cannot change your assigned center.';
+    END IF;
+
+    IF NEW.is_active IS DISTINCT FROM OLD.is_active THEN
+      RAISE EXCEPTION 'Access denied: You cannot change your account active status.';
+    END IF;
+
+    IF NEW.member_id IS DISTINCT FROM OLD.member_id THEN
+      RAISE EXCEPTION 'Access denied: Member ID can only be generated by the system.';
+    END IF;
+
+    IF OLD.is_active = false THEN
+      RAISE EXCEPTION 'Access denied: Inactive accounts cannot update profile details.';
+    END IF;
+
+    -- Strict photo_path integrity:
+    -- Non-admin cannot point photo_path to another user's folder or violate format
+    IF NEW.photo_path IS DISTINCT FROM OLD.photo_path THEN
+      IF NEW.photo_path IS NOT NULL AND NEW.photo_path <> '' THEN
+        IF NOT (NEW.photo_path ~* ('^' || OLD.id::text || '/avatar\.(jpe?g|png|webp)$')) THEN
+          RAISE EXCEPTION 'Access denied: photo_path must match your own avatar path format ({user_id}/avatar.{ext}).';
+        END IF;
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trigger_guard_profile_updates ON public.profiles;
+CREATE TRIGGER trigger_guard_profile_updates
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_profile_updates();
+
+-- 17.5 Secure Self-Update RPC: `update_my_profile`
+CREATE OR REPLACE FUNCTION public.update_my_profile(
+  p_full_name TEXT,
+  p_phone TEXT DEFAULT NULL,
+  p_address TEXT DEFAULT NULL,
+  p_preferred_language TEXT DEFAULT 'odia',
+  p_bio TEXT DEFAULT NULL,
+  p_photo_path TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_temp
+AS $$
+DECLARE
+  v_caller_id UUID;
+  v_clean_name TEXT;
+  v_clean_lang TEXT;
+  v_clean_photo TEXT;
+BEGIN
+  v_caller_id := (SELECT auth.uid());
+
+  IF v_caller_id IS NULL OR NOT public.current_user_is_active() THEN
+    RAISE EXCEPTION 'Unauthorized: Only an active, approved coordinator can update their profile.';
+  END IF;
+
+  v_clean_name := trim(COALESCE(p_full_name, ''));
+  IF length(v_clean_name) < 2 THEN
+    RAISE EXCEPTION 'Full name must be at least 2 characters.';
+  END IF;
+
+  v_clean_lang := lower(trim(COALESCE(p_preferred_language, 'odia')));
+  IF v_clean_lang NOT IN ('odia', 'hindi', 'english') THEN
+    v_clean_lang := 'odia';
+  END IF;
+
+  IF p_photo_path IS NOT NULL THEN
+    v_clean_photo := trim(p_photo_path);
+    IF v_clean_photo <> '' THEN
+      IF NOT (v_clean_photo ~* ('^' || v_caller_id::text || '/avatar\.(jpe?g|png|webp)$')) THEN
+        RAISE EXCEPTION 'Invalid photo path format: must be %/avatar.{jpg,jpeg,png,webp}', v_caller_id::text;
+      END IF;
+    ELSE
+      v_clean_photo := NULL;
+    END IF;
+  END IF;
+
+  UPDATE public.profiles
+  SET full_name = v_clean_name,
+      phone = NULLIF(trim(p_phone), ''),
+      address = NULLIF(trim(p_address), ''),
+      preferred_language = v_clean_lang,
+      bio = NULLIF(trim(p_bio), ''),
+      photo_path = CASE WHEN p_photo_path IS NOT NULL THEN v_clean_photo ELSE photo_path END,
+      updated_at = timezone('utc'::text, now())
+  WHERE id = v_caller_id;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'message', 'Profile updated successfully.'
+  );
+END;
+$$;
+
+-- Explicitly drop obsolete overloads
+DROP FUNCTION IF EXISTS public.update_my_profile(TEXT, TEXT, TEXT, TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.update_my_profile(TEXT, TEXT);
+
+REVOKE ALL ON FUNCTION public.update_my_profile(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_my_profile(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
+
+-- ==============================================================================
+-- 18. PRE-PILOT PART B: SECURE PROFILE PHOTOS & STORAGE RLS POLICIES
+-- ==============================================================================
+
+-- 18.1 Private Storage Bucket: 'profile-photos'
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'profile-photos',
+  'profile-photos',
+  false,
+  5242880, -- 5 MB in bytes
+  ARRAY['image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO UPDATE SET
+  public = false,
+  file_size_limit = 5242880,
+  allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp'];
+
+-- 18.2 Storage Policies on storage.objects for 'profile-photos'
+DROP POLICY IF EXISTS "storage_upload_profile_photos" ON storage.objects;
+DROP POLICY IF EXISTS "storage_read_profile_photos" ON storage.objects;
+DROP POLICY IF EXISTS "storage_update_profile_photos" ON storage.objects;
+DROP POLICY IF EXISTS "storage_delete_profile_photos" ON storage.objects;
+
+-- INSERT: User can upload only to their own path: {auth.uid()}/avatar.{ext}
+CREATE POLICY "storage_upload_profile_photos" ON storage.objects
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    bucket_id = 'profile-photos'
+    AND public.current_user_is_active() = true
+    AND name ~* ('^' || (auth.uid())::text || '/avatar\.(jpe?g|png|webp)$')
+  );
+
+-- UPDATE: User can replace only their own photo
+CREATE POLICY "storage_update_profile_photos" ON storage.objects
+  FOR UPDATE
+  TO authenticated
+  USING (
+    bucket_id = 'profile-photos'
+    AND public.current_user_is_active() = true
+    AND name ~* ('^' || (auth.uid())::text || '/avatar\.(jpe?g|png|webp)$')
+  )
+  WITH CHECK (
+    bucket_id = 'profile-photos'
+    AND public.current_user_is_active() = true
+    AND name ~* ('^' || (auth.uid())::text || '/avatar\.(jpe?g|png|webp)$')
+  );
+
+-- DELETE: User can delete only their own photo
+CREATE POLICY "storage_delete_profile_photos" ON storage.objects
+  FOR DELETE
+  TO authenticated
+  USING (
+    bucket_id = 'profile-photos'
+    AND public.current_user_is_active() = true
+    AND name ~* ('^' || (auth.uid())::text || '/avatar\.(jpe?g|png|webp)$')
+  );
+
+-- SELECT: Read permission matrix
+CREATE POLICY "storage_read_profile_photos" ON storage.objects
+  FOR SELECT
+  TO authenticated
+  USING (
+    bucket_id = 'profile-photos'
+    AND public.current_user_is_active() = true
+    AND (
+      public.is_state_admin()
+      OR (auth.uid())::text = split_part(name, '/', 1)
+      OR (
+        public.current_user_role() = 'district_coordinator'
+        AND public.current_user_district() IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM public.profiles p
+          WHERE p.id::text = split_part(name, '/', 1)
+          AND p.assigned_district = public.current_user_district()
+        )
+      )
+    )
+  );
+
+-- 18.3 Secure Profile Photo RPC: `update_my_profile_photo`
+CREATE OR REPLACE FUNCTION public.update_my_profile_photo(p_photo_path TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_temp
+AS $$
+DECLARE
+  v_caller_id UUID;
+  v_clean_path TEXT;
+BEGIN
+  v_caller_id := (SELECT auth.uid());
+  IF v_caller_id IS NULL OR NOT public.current_user_is_active() THEN
+    RAISE EXCEPTION 'Unauthorized: Only an active coordinator can update their profile photo.';
+  END IF;
+
+  v_clean_path := trim(COALESCE(p_photo_path, ''));
+  IF v_clean_path <> '' THEN
+    IF NOT (v_clean_path ~* ('^' || v_caller_id::text || '/avatar\.(jpe?g|png|webp)$')) THEN
+      RAISE EXCEPTION 'Invalid photo path format: must be %/avatar.{jpg,jpeg,png,webp}', v_caller_id::text;
+    END IF;
+
+    UPDATE public.profiles
+    SET photo_path = v_clean_path,
+        updated_at = timezone('utc'::text, now())
+    WHERE id = v_caller_id;
+  ELSE
+    UPDATE public.profiles
+    SET photo_path = NULL,
+        updated_at = timezone('utc'::text, now())
+    WHERE id = v_caller_id;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'message', 'Profile photo updated successfully.',
+    'photo_path', NULLIF(v_clean_path, '')
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.update_my_profile_photo(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_my_profile_photo(TEXT) TO authenticated;
+

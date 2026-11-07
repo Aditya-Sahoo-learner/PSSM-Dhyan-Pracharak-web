@@ -12,7 +12,7 @@ import 'offline_indicator.dart';
 import 'role_badge.dart';
 
 /// ==============================================================================
-/// PSSM ODISHA COORDINATOR HUB - MAIN APP SCAFFOLD & NAVIGATION FRAME
+/// PSSM ODISHA DHYAN PRACHARAK - MAIN APP SCAFFOLD & NAVIGATION FRAME
 /// ==============================================================================
 ///
 /// What this file does:
@@ -121,7 +121,7 @@ class AppScaffold extends ConsumerWidget {
             Text(
               currentUser?.assignedDistrict != null
                   ? 'District: ${currentUser!.assignedDistrict}'
-                  : 'Odisha Pyramid Coordination Hub',
+                  : 'PSSM Odisha Dhyan Pracharak',
               style: const TextStyle(
                 fontSize: 11.5,
                 color: AppColors.textSecondary,
@@ -338,54 +338,67 @@ class AppScaffold extends ConsumerWidget {
           ListTile(
             leading: const Icon(Icons.person_outline, color: AppColors.saffronPrimary),
             title: const Text('My Profile (ପ୍ରୋଫାଇଲ୍)'),
-            subtitle: const Text('Edit name & contact number'),
+            subtitle: const Text('Edit personal details & seva info'),
             onTap: () {
               Navigator.pop(context);
               context.go(RoutePaths.profile);
             },
           ),
 
-          const Divider(),
+          // Menu Option: My PSSM ID Card
+          ListTile(
+            leading: const Icon(Icons.badge_outlined, color: AppColors.saffronPrimary),
+            title: const Text('My PSSM ID Card (ପରିଚୟ ପତ୍ର)'),
+            subtitle: const Text('Digital member identity card'),
+            onTap: () {
+              Navigator.pop(context);
+              context.go(RoutePaths.idCard);
+            },
+          ),
 
           // -------------------------------------------------------------------
           // Phase 8: Materials, Literature & Distribution Area
+          // Controlled by feature flag AppConstants.materialsModuleEnabled
           // -------------------------------------------------------------------
-          ListTile(
-            leading: const Icon(Icons.library_books_outlined, color: AppColors.saffronPrimary),
-            title: const Text('Materials Catalogue (ସାମଗ୍ରୀ)'),
-            subtitle: const Text('Books, pamphlets, caps, banners'),
-            onTap: () {
-              Navigator.pop(context);
-              context.go(RoutePaths.materials);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.inventory_2_outlined, color: AppColors.saffronPrimary),
-            title: const Text('Inventory & Stock Levels (ମହଜୁଦ)'),
-            subtitle: const Text('State, district & kendra stock'),
-            onTap: () {
-              Navigator.pop(context);
-              context.go(RoutePaths.materialStock);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.outbox_outlined, color: AppColors.saffronPrimary),
-            title: const Text('Requisitions & Dispatches (ଅନୁରୋଧ)'),
-            subtitle: const Text('Submit & track material requests'),
-            onTap: () {
-              Navigator.pop(context);
-              context.go(RoutePaths.materialRequests);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.history_outlined, color: AppColors.saffronPrimary),
-            title: const Text('Movement History (ଚଳନ ବିବରଣୀ)'),
-            subtitle: const Text('Dispatches, receipts & adjustments'),
-            onTap: () {
-              Navigator.pop(context);
-              context.go(RoutePaths.materialTransactions);
-            },
-          ),
+          if (AppConstants.materialsModuleEnabled) ...[
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.library_books_outlined, color: AppColors.saffronPrimary),
+              title: const Text('Materials Catalogue (ସାମଗ୍ରୀ)'),
+              subtitle: const Text('Books, pamphlets, caps, banners'),
+              onTap: () {
+                Navigator.pop(context);
+                context.go(RoutePaths.materials);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.inventory_2_outlined, color: AppColors.saffronPrimary),
+              title: const Text('Inventory & Stock Levels (ମହଜୁଦ)'),
+              subtitle: const Text('State, district & kendra stock'),
+              onTap: () {
+                Navigator.pop(context);
+                context.go(RoutePaths.materialStock);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.outbox_outlined, color: AppColors.saffronPrimary),
+              title: const Text('Requisitions & Dispatches (ଅନୁରୋଧ)'),
+              subtitle: const Text('Submit & track material requests'),
+              onTap: () {
+                Navigator.pop(context);
+                context.go(RoutePaths.materialRequests);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.history_outlined, color: AppColors.saffronPrimary),
+              title: const Text('Movement History (ଚଳନ ବିବରଣୀ)'),
+              subtitle: const Text('Dispatches, receipts & adjustments'),
+              onTap: () {
+                Navigator.pop(context);
+                context.go(RoutePaths.materialTransactions);
+              },
+            ),
+          ],
 
           // -------------------------------------------------------------------
           // Core-Team & Administrative Operations Area

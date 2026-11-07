@@ -36,10 +36,34 @@ import 'supabase_service.dart';
 class DemoPeopleNotifier extends StateNotifier<List<AppUser>> {
   DemoPeopleNotifier() : super(AppUser.demoPeople());
 
-  void updatePerson(String id, String fullName, String? phone) {
+  void updatePerson(
+    String id,
+    String fullName,
+    String? phone, {
+    String? address,
+    String? preferredLanguage,
+    String? bio,
+    String? photoPath,
+  }) {
     state = state.map((p) {
       if (p.id == id) {
-        return p.copyWith(fullName: fullName, phoneNumber: phone);
+        return p.copyWith(
+          fullName: fullName,
+          phoneNumber: phone,
+          address: address,
+          preferredLanguage: preferredLanguage,
+          bio: bio,
+          photoPath: photoPath ?? p.photoPath,
+        );
+      }
+      return p;
+    }).toList();
+  }
+
+  void updatePhoto(String id, String? photoPath) {
+    state = state.map((p) {
+      if (p.id == id) {
+        return p.copyWith(photoPath: photoPath);
       }
       return p;
     }).toList();
@@ -203,11 +227,14 @@ class PeopleService {
     }
   }
 
-  /// Updates safe fields (full_name and phone) for the user's own profile:
+  /// Updates safe fields (full_name, phone, address, preferred_language, bio) for the user's own profile:
   Future<void> updateMyProfile({
     required String userId,
     required String fullName,
     String? phone,
+    String? address,
+    String? preferredLanguage,
+    String? bio,
   }) async {
     final cleanName = fullName.trim();
     if (cleanName.isEmpty) {
@@ -215,25 +242,49 @@ class PeopleService {
     }
 
     final cleanPhone = phone?.trim();
+    final cleanAddress = address?.trim();
+    final cleanLang = preferredLanguage?.trim().toLowerCase() ?? 'odia';
+    final cleanBio = bio?.trim();
 
     // 1. Demo Mode
     if (_isDemoMode || _client == null) {
       AppLogger.info('Updating demo profile: $cleanName', 'PeopleService');
-      _ref.read(demoPeopleProvider.notifier).updatePerson(userId, cleanName, cleanPhone);
+      _ref.read(demoPeopleProvider.notifier).updatePerson(
+            userId,
+            cleanName,
+            cleanPhone,
+            address: cleanAddress?.isEmpty == true ? null : cleanAddress,
+            preferredLanguage: cleanLang,
+            bio: cleanBio?.isEmpty == true ? null : cleanBio,
+          );
       // Invalidate current user profile provider so header and drawer update instantly
       _ref.invalidate(currentUserProfileProvider);
       return;
     }
 
-    // 2. Live Supabase (Strictly updates only full_name and phone)
+    // 2. Live Supabase (Calls secure update_my_profile RPC or updates guarded profile table)
     try {
       AppLogger.info('Updating Supabase profile for user: $userId', 'PeopleService');
 
-      await _client.from('profiles').update({
-        'full_name': cleanName,
-        'phone': cleanPhone?.isEmpty == true ? null : cleanPhone,
-        'updated_at': DateTime.now().toIso8601String(),
-      }).eq('id', userId);
+      try {
+        await _client.rpc<dynamic>('update_my_profile', params: {
+          'p_full_name': cleanName,
+          'p_phone': cleanPhone?.isEmpty == true ? null : cleanPhone,
+          'p_address': cleanAddress?.isEmpty == true ? null : cleanAddress,
+          'p_preferred_language': cleanLang,
+          'p_bio': cleanBio?.isEmpty == true ? null : cleanBio,
+        });
+      } catch (rpcErr) {
+        AppLogger.info('RPC update_my_profile fallback to direct update: $rpcErr', 'PeopleService');
+        await _client.from('profiles').update({
+          'full_name': cleanName,
+          'phone': cleanPhone?.isEmpty == true ? null : cleanPhone,
+          'address': cleanAddress?.isEmpty == true ? null : cleanAddress,
+          'preferred_language': cleanLang,
+          'bio': cleanBio?.isEmpty == true ? null : cleanBio,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).eq('id', userId);
+      }
 
       // Refresh current user profile provider
       _ref.invalidate(currentUserProfileProvider);
@@ -241,13 +292,50 @@ class PeopleService {
       AppLogger.error('PostgreSQL error updating profile', e, null, 'PeopleService');
       throw DatabaseFailure(
         e.code == '42501'
-            ? 'Access denied by Row Level Security: You can only edit your own name and phone number.'
+            ? 'Access denied by Row Level Security: You can only edit your own personal details.'
             : e.message,
         code: e.code,
       );
     } catch (e, stack) {
       AppLogger.error('Unexpected error updating profile', e, stack, 'PeopleService');
       throw const DatabaseFailure('Failed to save profile. Please try again.');
+    }
+  }
+
+  /// Updates profile photo path for current user:
+  Future<void> updateMyProfilePhoto({
+    required String userId,
+    String? photoPath,
+  }) async {
+    // 1. Demo Mode
+    if (_isDemoMode || _client == null) {
+      AppLogger.info('Updating demo profile photo for $userId', 'PeopleService');
+      _ref.read(demoPeopleProvider.notifier).updatePhoto(userId, photoPath);
+      _ref.invalidate(currentUserProfileProvider);
+      return;
+    }
+
+    // 2. Live Supabase RPC
+    try {
+      AppLogger.info('Updating Supabase profile photo for $userId', 'PeopleService');
+      try {
+        await _client.rpc<dynamic>('update_my_profile_photo', params: {
+          'p_photo_path': photoPath,
+        });
+      } catch (rpcErr) {
+        AppLogger.info('RPC update_my_profile_photo fallback: $rpcErr', 'PeopleService');
+        await _client.from('profiles').update({
+          'photo_path': photoPath,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).eq('id', userId);
+      }
+      _ref.invalidate(currentUserProfileProvider);
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgreSQL error updating profile photo', e, null, 'PeopleService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error updating profile photo', e, stack, 'PeopleService');
+      throw const DatabaseFailure('Failed to save profile photo.');
     }
   }
 }

@@ -1,5 +1,5 @@
 // ==============================================================================
-// PSSM ODISHA COORDINATOR HUB - RUNTIME APPLICATION CONFIGURATION
+// PSSM ODISHA DHYAN PRACHARAK - RUNTIME APPLICATION CONFIGURATION
 // ==============================================================================
 //
 // What this file does:
@@ -33,7 +33,7 @@ class AppConfig {
     final env = Env.appEnv;
     return AppConfig(
       // [CUSTOMIZE HERE] Default title & version
-      appTitle: 'PSSM Odisha Coordinator Hub',
+      appTitle: 'PSSM Odisha Dhyan Pracharak',
       appVersion: '1.0.0',
       environment: env,
       isProduction: env.toLowerCase() == 'production',

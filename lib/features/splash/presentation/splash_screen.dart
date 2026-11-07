@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -47,6 +48,12 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     await Future<void>.delayed(const Duration(milliseconds: 1400));
 
     if (!mounted) return;
+
+    // In production release builds, if Supabase backend is not configured, show config warning
+    if (kReleaseMode && !Env.hasValidSupabaseCredentials) {
+      context.go(RoutePaths.configMissing);
+      return;
+    }
 
     final isDemo = ref.read(isDemoModeProvider);
     final supabase = ref.read(supabaseClientProvider);

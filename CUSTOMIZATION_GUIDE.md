@@ -1,6 +1,6 @@
-# 🧘 PSSM Odisha Coordinator Hub — Team Customization Guide
+# 🧘 PSSM Odisha Dhyan Pracharak — Team Customization Guide
 
-Welcome to the **PSSM Odisha Coordinator Hub** customization guide! This document is written in simple, non-technical language so that any member of the PSSM Odisha administrative team can safely update text, colors, contact numbers, and basic settings without needing a developer.
+Welcome to the **PSSM Odisha Dhyan Pracharak** customization guide! This document is written in simple, non-technical language so that any member of the PSSM Odisha administrative team can safely update text, colors, contact numbers, and basic settings without needing a developer.
 
 ---
 
@@ -26,7 +26,8 @@ Welcome to the **PSSM Odisha Coordinator Hub** customization guide! This documen
 | `lib/features/events/presentation/events_screen.dart` | Events list, upcoming/past toggle labels | 🟡 **Caution** | **Yes** (Edit visible text) |
 | `lib/features/events/presentation/event_form_screen.dart` | Event scheduling form fields & time formats | 🟡 **Caution** | **Yes** (Edit field hints & guidelines) |
 | `lib/features/people/presentation/people_screen.dart` | People directory headers, privacy notice | 🟡 **Caution** | **Yes** (Edit notice text) |
-| `lib/features/profile/presentation/my_profile_screen.dart` | My Profile screen labels and helper notes | 🟡 **Caution** | **Yes** (Edit visible labels) |
+| `lib/features/profile/presentation/my_profile_screen.dart` | My Profile screen labels, seva focus & address | 🟡 **Caution** | **Yes** (Edit visible labels) |
+| `lib/features/profile/presentation/id_card_screen.dart` | Digital ID Card view, card watermark & layout | 🟡 **Caution** | **Yes** (Edit visible labels) |
 | `web/index.html` | Browser tab title, loading splash text | 🟢 **Safe** | **Yes** (Look for `[CUSTOMIZE HERE]`) |
 | `web/manifest.json` | Name shown when installed on Android phone home screen | 🟢 **Safe** | **Yes** (Edit `name` and `short_name`) |
 | `web/icons/` | App icons and logo | 🟢 **Safe** | **Yes** (Replace PNG image files) |
@@ -52,20 +53,20 @@ Open `lib/core/constants/app_constants.dart` in your text editor. Look for the s
 
 ```dart
 // You can safely change the text inside the quotation marks:
-static const String appName = 'PSSM Odisha Coordinator Hub';
-static const String appShortName = 'PSSM Odisha';
+static const String appName = 'PSSM Odisha Dhyan Pracharak';
+static const String appShortName = 'Dhyan Pracharak';
 static const String pssmTagline = 'Pyramid Spiritual Societies Movement - Odisha';
 ```
 
 - **Rule**: Keep the quotation marks `' ... '` around your text.
-- To also change the title displayed in Chrome browser tabs, open `web/index.html` and edit line 47:
+- To also change the title displayed in Chrome browser tabs, open `web/index.html`:
   ```html
-  <title>PSSM Odisha Coordinator Hub</title>
+  <title>PSSM Odisha Dhyan Pracharak</title>
   ```
 - To change the name shown under the app icon on Android phones, open `web/manifest.json`:
   ```json
-  "name": "PSSM Odisha Coordinator Hub",
-  "short_name": "PSSM Odisha"
+  "name": "PSSM Odisha Dhyan Pracharak",
+  "short_name": "Dhyan Pracharak"
   ```
 
 ---
@@ -591,6 +592,189 @@ Every inventory movement is logged in an immutable audit table with:
 - Visual route (`Origin ➔ Destination`)
 - Movement type (`stock_added`, `dispatched`, `received`, `adjusted`, `returned`)
 - Permanent administrative audit log record in `admin_audit_log`.
+
+---
+
+## 15. Pre-Pilot Part A: App Renaming, Unique Member ID & Digital ID Cards
+
+In **Pre-Pilot Part A**, the application was officially renamed to **PSSM Odisha Dhyan Pracharak** and enhanced with formal membership identification and digital identity cards:
+
+### A. App Renaming
+- **Full App Title**: `PSSM Odisha Dhyan Pracharak`
+- **Short Name**: `Dhyan Pracharak`
+- Displayed across browser tab headers, PWA manifests, splash screen, dashboard header, navigation drawer, and login screens.
+
+### B. Unique Member ID (`PSSM-OD-000001`)
+1. **Format**: Exactly `PSSM-OD-000001` (prefix `PSSM-OD-` followed by a 6-digit zero-padded number).
+2. **Database Generation Only**:
+   - Generated exclusively via PostgreSQL sequence `public.member_id_seq` and trigger function `handle_member_id_assignment()`.
+   - Client applications (Flutter) have zero write permissions over this column.
+3. **Approval-Bound**:
+   - Assigned **only** when an account becomes approved/active (`is_active = true`).
+   - Unapproved or pending accounts receive `NULL`.
+4. **Strict Immutability**:
+   - The database trigger strictly blocks any update or deletion to `member_id` once assigned, even from State Admins through the client.
+
+### C. Personal Profile Fields (`/profile`)
+Coordinators and volunteers can safely edit their own personal information without touching administrative controls:
+- **Editable Safe Fields**:
+  - Full Name (`full_name`)
+  - Phone Number (`phone`)
+  - Address / Village / City (`address`)
+  - Preferred Language (`preferred_language`: `odia`, `hindi`, `english`)
+  - Short Bio / Seva Interest (`bio`)
+- **Admin-Locked Fields (Protected by RLS & Triggers)**:
+  - Unique Member ID
+  - System Role
+  - Assigned District
+  - Assigned Center (Kendra)
+  - Account Active Status
+
+### D. Digital Identity Card (`/id-card`)
+A digital ID card is accessible from the navigation drawer ("My PSSM ID Card") and from My Profile:
+1. **Contents**:
+   - Saffron PSSM Odisha banner & pyramid emblem
+   - Photo placeholder avatar (actual photo upload coming in Part B)
+   - Full Name
+   - Verified Member ID badge
+   - Role Badge & Odia designation
+   - District & Center assignment
+   - Contact phone number & address
+   - Preferred language & seva focus
+   - Active account verification badge
+   - Issuing authority watermark: PSSM Odisha Trust
+2. **Field Visibility Matrix**:
+
+| Viewer Role | Target Card | Name & Member ID | Role & Center | Status | Phone & Address | Seva Focus |
+|---|---|:---:|:---:|:---:|:---:|:---:|
+| **Self (Any Role)** | Own Card | ✅ Full | ✅ Full | ✅ Full | ✅ Full | ✅ Full |
+| **State Admin** | Any Card Statewide | ✅ Full | ✅ Full | ✅ Full | ✅ Full | ✅ Full |
+| **District Coordinator** | Member in Assigned District | ✅ Full | ✅ Full | ✅ Full | ✅ Permitted | ✅ Permitted |
+| **District Coordinator** | Member in Different District | ❌ BLOCKED | ❌ BLOCKED | ❌ BLOCKED | ❌ BLOCKED | ❌ BLOCKED |
+| **Master / Volunteer** | Other Users' Cards | ❌ BLOCKED | ❌ BLOCKED | ❌ BLOCKED | ❌ BLOCKED | ❌ BLOCKED |
+| **Unapproved / Public** | Any Card | ❌ BLOCKED | ❌ BLOCKED | ❌ BLOCKED | ❌ BLOCKED | ❌ BLOCKED |
+
+---
+
+## 17. Pre-Pilot Part B: Reusable Secure Image System & Profile Photos
+
+In **Pre-Pilot Part B**, the platform was upgraded with an enterprise-grade, reusable image pipeline and private profile photos for coordinators and meditators:
+
+### A. Core Architectural Components
+1. **Shared Image Service (`StorageService`)**:
+   - Manages all image operations for profile photos (`profile-photos` bucket) and field reports (`prachar-photos` bucket).
+   - Handles device camera & gallery picking via `image_picker`.
+   - Client-side validation: extension check, 5 MB file size limit, and genuine byte magic number detection.
+   - Background off-thread compression (`compute()`): resizes to max 1280px, encodes to JPEG (~80 quality, targeting <= 500 KB), and automatically strips EXIF/GPS location metadata.
+   - Time-limited signed URL generation (1 hour / 3600 seconds) — zero public bucket exposure.
+2. **Unified Image Component (`SecureImageWidget`)**:
+   - One shared widget used everywhere: My Profile, ID card, People directory, and Admin user cards.
+   - Circular avatar or rounded card modes.
+   - Smooth fallback to user initials on soft saffron container.
+   - Verified active badge overlay.
+   - Interactive camera/gallery action sheet, compression progress overlay, and 1-click retry on failure (active on My Profile only).
+
+### B. Storage Architecture & Path Integrity
+- **Bucket**: `profile-photos` (private: `public = false`).
+- **File size limit**: 5 MB (`5242880` bytes).
+- **MIME types**: `image/jpeg`, `image/png`, `image/webp`.
+- **Enforced Path Format**: `{user_id}/avatar.{ext}`.
+- **Path Tampering Protection**:
+  - The storage RLS policy enforces that the path must match `^<auth.uid()>/avatar.(jpg|jpeg|png|webp)$`.
+  - The database trigger `trigger_guard_profile_updates` blocks direct client updates to `profiles.photo_path` pointing to any foreign folder or non-avatar filename.
+  - Profile updates go through the dedicated `update_my_profile_photo` RPC function.
+
+### C. Storage Permission Matrix
+
+| Operation | Requester Role | Target Path | Allowed? | Enforced By |
+|---|---|---|:---:|---|
+| **INSERT (Upload)** | Active User | Own `{auth.uid()}/avatar.{ext}` | ✅ Yes | Storage RLS Policy |
+| **INSERT (Upload)** | Any User | Foreign `{other_id}/avatar.{ext}` | ❌ Blocked (403) | Storage RLS Policy |
+| **UPDATE (Replace)** | Active User | Own `{auth.uid()}/avatar.{ext}` | ✅ Yes | Storage RLS Policy |
+| **DELETE (Remove)** | Active User | Own `{auth.uid()}/avatar.{ext}` | ✅ Yes | Storage RLS Policy |
+| **DELETE (Remove)** | Admin / Other | Another user's avatar | ❌ Blocked (403) | Storage RLS Policy |
+| **SELECT (Read)** | State Admin | Any avatar statewide | ✅ Yes | Storage RLS Policy |
+| **SELECT (Read)** | Active User | Own avatar | ✅ Yes | Storage RLS Policy |
+| **SELECT (Read)** | District Coordinator | Member in assigned district | ✅ Yes | Storage RLS Policy |
+| **SELECT (Read)** | District Coordinator | Member in different district | ❌ Blocked (403) | Storage RLS Policy |
+| **SELECT (Read)** | Master / Volunteer | Another user's avatar | ❌ Blocked (403) | Storage RLS Policy |
+| **SELECT (Read)** | Unauthenticated / Public | Any avatar | ❌ Blocked (403) | Storage RLS (Private Bucket) |
+| **Update `photo_path`** | Active User | Valid own path | ✅ Yes | `update_my_profile_photo` RPC |
+| **Update `photo_path`** | Any User | Foreign path injection | ❌ Blocked | `guard_profile_updates` Trigger |
+
+### D. Applying the Part B Migration
+1. Open the [Supabase Dashboard](https://supabase.com/dashboard) -> **SQL Editor**.
+2. Run `supabase/migrations/20261107060000_pre_pilot_part_b.sql`.
+   - Creates the private `profile-photos` bucket.
+   - Installs storage RLS policies for upload, replace, remove, and role-scoped read.
+   - Installs `guard_profile_updates()` trigger protection on `photo_path`.
+   - Installs `update_my_profile_photo(p_photo_path)` and updates `update_my_profile`.
+
+---
+
+## 18. Re-Enabling Phase 8 (Materials, Literature & Distribution Module)
+
+The Materials & Literature management module is currently kept in a clean standby state via a single feature flag (`AppConstants.materialsModuleEnabled = false`). All models, services, screens, routing definitions, tests, and database migration scripts remain fully implemented and tested.
+
+When your team is ready to activate stock and distribution tracking across PSSM Odisha, follow these 3 steps:
+
+### Step 1: Set the Feature Flag to `true`
+Open `lib/core/constants/app_constants.dart` and change:
+```dart
+static const bool materialsModuleEnabled = false;
+```
+to:
+```dart
+static const bool materialsModuleEnabled = true;
+```
+Saving this file immediately enables the Materials navigation items, dashboard widgets, and all associated routes in the Flutter app.
+
+### Step 2: Apply the Database Migration (If Not Already Run)
+If the database tables and RPC functions have not been executed on your Supabase production project yet:
+1. Open the [Supabase Dashboard](https://supabase.com/dashboard) and go to your project.
+2. Navigate to the **SQL Editor** in the left sidebar.
+3. Open or copy the full contents of:
+   `supabase/migrations/20261107040000_phase8_materials_and_distribution.sql`
+4. Click **Run**.
+   - This creates `materials`, `material_stock`, `material_requests`, and `material_transactions` tables.
+   - Sets up hardened Row-Level Security (RLS) policies scoped by district and center.
+   - Installs the transactional dispatch and fulfillment database functions (`fulfill_material_request` and `record_material_dispatch`).
+
+### Step 3: Verify with Manual Test Steps
+Sign in to the web or mobile app to verify each capability:
+1. **Navigation Drawer**: Open the side menu and verify that the "Materials & Literature" section appears with **Catalogue**, **Inventory Stock**, **Requisitions**, and **Movement History**.
+2. **Dashboard Overview**:
+   - Check that the Phase 8 summary card ("Materials & Literature Distribution") and Quick Operation buttons appear.
+   - If any item's stock drops below its threshold, verify the Low-Stock Alert banner displays with a 1-click requisition link.
+3. **Catalogue (`/materials`)**: As State Admin, add a test book or pamphlet (e.g. *Dhyana Jagat Magazine*, Odia) and confirm it shows in the catalogue.
+4. **Stock Levels (`/materials/stock`)**: Check statewide stock (State Admin) or district stock (District Coordinator).
+5. **Requisition Lifecycle (`/materials/requests`)**:
+   - As a Center In-charge or Coordinator, submit a request for materials.
+   - As State Admin or District Coordinator, approve and fulfill or dispatch the request.
+   - Confirm stock automatically updates without negative balances and creates an immutable entry in **Movement History (`/materials/transactions`)**.
+
+---
+
+## 19. Complete Chronological Database Migration Sequence
+
+All database migrations must be applied in exact timestamped order on a new Supabase project:
+
+| Order | Migration File | Description & Contents |
+|:---:|---|---|
+| **1** | `supabase/migrations/20261105000000_phase2_schema_and_rls.sql` | Baseline PostgreSQL schema, tables (`profiles`, `centers`, `prachar_reports`, `events`, `coordinator_invitations`), baseline RLS, and triggers. |
+| **2** | `supabase/migrations/20261107000000_phase5_storage_policies.sql` | Storage bucket provisioning (`prachar-photos`) and initial storage RLS policies. |
+| **3** | `supabase/migrations/20261107010000_phase5_storage_read_policy_fix.sql` | Hardened storage read policies with district isolation. |
+| **4** | `supabase/migrations/20261107020000_phase6_user_management_and_audit.sql` | Strict invitation-only access, `admin_audit_logs`, State Admin RPC functions, Zero-Admin guard. |
+| **5** | `supabase/migrations/20261107030000_phase7_public_interest_and_access_control.sql` | Public interest applications, anonymous rate-limited RPC `submit_public_interest_application`, district coordinator isolation. |
+| **6** | `supabase/migrations/20261107040000_phase8_materials_and_distribution.sql` | Materials, inventory stock, requests, and transactions audit trail with inventory reduction guard. |
+| **7** | `supabase/migrations/20261107050000_pre_pilot_part_a.sql` | App rebranding, immutable Member ID sequence (`PSSM-OD-XXXXXX`), profile enhancements (address, bio, language, photo_path column). |
+| **8** | `supabase/migrations/20261107060000_pre_pilot_part_b.sql` | Private `profile-photos` storage bucket, storage RLS policies, `update_my_profile_photo` RPC, and avatar update security. |
+
+> [!NOTE]
+> For a fresh database setup, you can either run each migration in the numbered order above, or execute `supabase/schema.sql`, which contains the consolidated current production schema.
+
+
+
 
 
 

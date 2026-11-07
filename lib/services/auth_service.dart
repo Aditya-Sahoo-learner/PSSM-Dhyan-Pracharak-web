@@ -48,7 +48,9 @@ final authStateChangesProvider = StreamProvider<AuthState?>((ref) {
 
 /// Flag indicating whether the app is currently running in local Demo Preview mode
 final isDemoModeProvider = StateProvider<bool>((ref) {
-  // If no valid live Supabase credentials exist, default to demo mode
+  // CRITICAL SECURITY RULE: Demo Mode must NEVER be entered in a release/production build
+  if (kReleaseMode) return false;
+  // If no valid live Supabase credentials exist in debug/dev, default to demo mode
   return !Env.hasValidSupabaseCredentials;
 });
 
@@ -201,8 +203,12 @@ class AuthService {
     }
   }
 
-  /// Switches the app into interactive Demo Mode for a specific role
+  /// Switches the app into interactive Demo Mode for a specific role (Debug/Testing only)
   void enterDemoMode(UserRole role) {
+    if (kReleaseMode) {
+      AppLogger.warn('Demo Mode is disabled in production release builds', 'AuthService');
+      return;
+    }
     _ref.read(demoUserRoleProvider.notifier).state = role;
     _ref.read(isDemoModeProvider.notifier).state = true;
   }

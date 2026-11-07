@@ -31,12 +31,50 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/constants/app_constants.dart';
 import '../core/errors/failure.dart';
 import '../core/utils/app_logger.dart';
 import 'auth_service.dart';
+import 'people_service.dart';
 import 'supabase_service.dart';
+
+/// Checks file byte headers to verify genuine JPEG, PNG, or WebP format:
+bool isSupportedImageBytes(Uint8List bytes) {
+  if (bytes.length < 12) return false;
+
+  // JPEG magic bytes: 0xFF, 0xD8, 0xFF
+  if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
+    return true;
+  }
+
+  // PNG magic bytes: 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+  if (bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47 &&
+      bytes[4] == 0x0D &&
+      bytes[5] == 0x0A &&
+      bytes[6] == 0x1A &&
+      bytes[7] == 0x0A) {
+    return true;
+  }
+
+  // WebP magic bytes: RIFF at 0..3 and WEBP at 8..11
+  if (bytes[0] == 0x52 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x46 &&
+      bytes[8] == 0x57 &&
+      bytes[9] == 0x45 &&
+      bytes[10] == 0x42 &&
+      bytes[11] == 0x50) {
+    return true;
+  }
+
+  return false;
+}
 
 /// Represents the validation outcome for an image picked by a coordinator:
 class ImageValidationResult {
@@ -76,28 +114,43 @@ final storageServiceProvider = Provider<StorageService>((ref) {
   return StorageService(client, ref);
 });
 
-/// Family FutureProvider to generate and cache time-limited signed URLs for photos:
+/// Family FutureProvider to generate and cache time-limited signed URLs for field photos:
 final signedPhotoUrlProvider = FutureProvider.family<String?, String>((ref, storagePath) async {
   if (storagePath.trim().isEmpty) return null;
   final storageService = ref.watch(storageServiceProvider);
   return storageService.getSignedPhotoUrl(storagePath);
 });
 
+/// Family FutureProvider to generate and cache time-limited signed URLs for profile photos:
+final signedProfilePhotoUrlProvider = FutureProvider.family<String?, String>((ref, storagePath) async {
+  if (storagePath.trim().isEmpty) return null;
+  final storageService = ref.watch(storageServiceProvider);
+  return storageService.getSignedProfilePhotoUrl(storagePath);
+});
+
 class StorageService {
   final SupabaseClient? _client;
   final Ref _ref;
+
+  // In-memory demo photo cache for offline interactive preview and testing
+  static final Map<String, Uint8List> _demoImageCache = {};
+
+  static Uint8List? getCachedDemoBytes(String path) => _demoImageCache[path];
+
+  static void clearDemoCache() => _demoImageCache.clear();
 
   StorageService(this._client, this._ref);
 
   bool get _isDemoMode => _ref.read(isDemoModeProvider);
 
   // ---------------------------------------------------------------------------
-  // 1. IMAGE FILE VALIDATION
+  // 1. IMAGE FILE VALIDATION (Extension, Size, and Byte Inspection)
   // ---------------------------------------------------------------------------
-  /// Validates picked image file format and file size before any processing:
+  /// Validates image file format, size, and genuine byte magic numbers:
   ImageValidationResult validateImageFile({
     required String fileName,
     required int fileSizeBytes,
+    Uint8List? rawBytes,
   }) {
     // 1. Extract and check extension
     final extension = fileName.split('.').last.toLowerCase();
@@ -115,18 +168,40 @@ class StorageService {
       );
     }
 
+    // 3. Byte-level magic verification (guards against spoofed extensions, e.g. .exe or .txt renamed to .jpg)
+    if (rawBytes != null && rawBytes.isNotEmpty) {
+      if (!isSupportedImageBytes(rawBytes)) {
+        return const ImageValidationResult.failure(
+          'Corrupted or spoofed image: File bytes do not match valid JPEG, PNG, or WebP image data.',
+        );
+      }
+    }
+
     return ImageValidationResult.success(extension);
   }
 
   // ---------------------------------------------------------------------------
-  // 2. IMAGE COMPRESSION (Max 500 KB Target)
+  // 2. IMAGE PICKER INTEGRATION
   // ---------------------------------------------------------------------------
-  /// Compresses and resizes an image to fit mobile bandwidth while maintaining clear evidence:
+  /// Picks an image from camera or gallery
+  Future<XFile?> pickImage({required ImageSource source}) {
+    final picker = ImagePicker();
+    return picker.pickImage(
+      source: source,
+      maxWidth: 1920,
+      maxHeight: 1920,
+      imageQuality: 90,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. IMAGE COMPRESSION & METADATA STRIPPING (Max 500 KB, Max 1280px)
+  // ---------------------------------------------------------------------------
+  /// Compresses and resizes an image off the UI thread, stripping EXIF/location metadata:
   Future<CompressedImageResult> compressImage({
     required Uint8List rawBytes,
     required String originalExtension,
   }) async {
-    // Run heavy decoding & compression off the main UI thread via compute()
     return compute(_compressImageWorker, {
       'rawBytes': rawBytes,
       'originalExtension': originalExtension,
@@ -136,7 +211,7 @@ class StorageService {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. UPLOAD TO PRIVATE SUPABASE STORAGE
+  // 4. UPLOAD TO PRIVATE FIELD PRACHAR STORAGE
   // ---------------------------------------------------------------------------
   /// Uploads a compressed photo to the private `prachar-photos` bucket:
   /// Target path format: `<author_id>/<report_id>/photo_<slotIndex>_<timestamp>.<ext>`
@@ -146,7 +221,6 @@ class StorageService {
     required Uint8List imageBytes,
     required String extension,
   }) async {
-    // Enforce report ID presence
     if (reportId.trim().isEmpty) {
       throw const DatabaseFailure('Cannot upload photos without a valid Prachar Report ID.');
     }
@@ -158,14 +232,15 @@ class StorageService {
       throw const AuthFailure('You must be signed in to upload report photos.');
     }
 
-    // 1. Demo Mode Handling
+    // Demo Mode Handling
     if (_isDemoMode || _client == null) {
       AppLogger.info('Demo Mode: Simulating photo upload for slot $slotIndex', 'StorageService');
-      // Return a simulated demo path with timestamp
-      return '$authorId/$reportId/demo_photo_${slotIndex}_${DateTime.now().millisecondsSinceEpoch}.$extension';
+      final path = '$authorId/$reportId/demo_photo_${slotIndex}_${DateTime.now().millisecondsSinceEpoch}.$extension';
+      _demoImageCache[path] = imageBytes;
+      return path;
     }
 
-    // 2. Live Supabase Storage Upload
+    // Live Supabase Storage Upload
     try {
       final timestamp = DateTime.now().millisecondsSinceEpoch;
       final storagePath = '$authorId/$reportId/photo_${slotIndex}_$timestamp.$extension';
@@ -198,23 +273,146 @@ class StorageService {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. GENERATE TIME-LIMITED SIGNED URL
+  // 5. UPLOAD TO PRIVATE PROFILE PHOTO STORAGE (Pre-Pilot Part B)
   // ---------------------------------------------------------------------------
-  /// Generates a temporary 1-hour signed URL for viewing a private photo:
+  /// Uploads a profile photo to private `profile-photos` bucket under `{user_id}/avatar.{ext}`:
+  Future<String> uploadProfilePhoto({
+    required Uint8List imageBytes,
+    required String extension,
+  }) async {
+    final currentUser = await _ref.read(currentUserProfileProvider.future);
+    final userId = currentUser?.id ?? '';
+
+    if (userId.isEmpty) {
+      throw const AuthFailure('You must be signed in to upload a profile photo.');
+    }
+
+    final ext = (extension == 'png' || extension == 'webp') ? extension : 'jpg';
+    final storagePath = '$userId/avatar.$ext';
+    final mimeType = ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
+
+    // 1. Demo Mode Handling
+    if (_isDemoMode || _client == null) {
+      AppLogger.info('Demo Mode: Simulating profile photo upload for $userId', 'StorageService');
+      _demoImageCache[storagePath] = imageBytes;
+      _ref.read(demoPeopleProvider.notifier).updatePhoto(userId, storagePath);
+      _ref.invalidate(currentUserProfileProvider);
+      return storagePath;
+    }
+
+    // 2. Live Supabase Storage Upload
+    try {
+      AppLogger.info('Uploading profile photo to private path: $storagePath', 'StorageService');
+
+      await _client.storage.from(AppConstants.profilePhotosBucket).uploadBinary(
+            storagePath,
+            imageBytes,
+            fileOptions: FileOptions(
+              contentType: mimeType,
+              upsert: true,
+            ),
+          );
+
+      // Call secure update_my_profile_photo RPC to update profiles table
+      try {
+        await _client.rpc<dynamic>('update_my_profile_photo', params: {
+          'p_photo_path': storagePath,
+        });
+      } catch (rpcErr) {
+        AppLogger.info('RPC update_my_profile_photo fallback: $rpcErr', 'StorageService');
+        await _client.from('profiles').update({
+          'photo_path': storagePath,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).eq('id', userId);
+      }
+
+      _ref.invalidate(currentUserProfileProvider);
+      _ref.invalidate(signedProfilePhotoUrlProvider(storagePath));
+      return storagePath;
+    } on StorageException catch (e) {
+      AppLogger.error('Supabase StorageException during profile photo upload', e, null, 'StorageService');
+      throw DatabaseFailure(
+        e.statusCode == '403'
+            ? 'Storage access denied: You can only upload your own profile photo.'
+            : (e.message.isNotEmpty ? e.message : 'Profile photo upload failed. Please check connection.'),
+        code: e.statusCode,
+      );
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error uploading profile photo', e, stack, 'StorageService');
+      throw const DatabaseFailure('Failed to upload profile photo. Please try again.');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. DELETE PROFILE PHOTO
+  // ---------------------------------------------------------------------------
+  /// Deletes profile photo from storage and clears profiles.photo_path:
+  Future<void> deleteProfilePhoto() async {
+    final currentUser = await _ref.read(currentUserProfileProvider.future);
+    final userId = currentUser?.id ?? '';
+    final existingPath = currentUser?.photoPath;
+
+    if (userId.isEmpty) {
+      throw const AuthFailure('You must be signed in to remove your profile photo.');
+    }
+
+    // 1. Demo Mode
+    if (_isDemoMode || _client == null) {
+      AppLogger.info('Demo Mode: Simulating profile photo deletion for $userId', 'StorageService');
+      if (existingPath != null) {
+        _demoImageCache.remove(existingPath);
+      }
+      _ref.read(demoPeopleProvider.notifier).updatePhoto(userId, null);
+      _ref.invalidate(currentUserProfileProvider);
+      return;
+    }
+
+    // 2. Live Supabase Storage Delete
+    try {
+      if (existingPath != null && existingPath.isNotEmpty) {
+        AppLogger.info('Deleting profile photo from storage: $existingPath', 'StorageService');
+        await _client.storage.from(AppConstants.profilePhotosBucket).remove([existingPath]);
+      }
+
+      try {
+        await _client.rpc<dynamic>('update_my_profile_photo', params: {
+          'p_photo_path': null,
+        });
+      } catch (rpcErr) {
+        AppLogger.info('RPC update_my_profile_photo null fallback: $rpcErr', 'StorageService');
+        await _client.from('profiles').update({
+          'photo_path': null,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).eq('id', userId);
+      }
+
+      _ref.invalidate(currentUserProfileProvider);
+      if (existingPath != null) {
+        _ref.invalidate(signedProfilePhotoUrlProvider(existingPath));
+      }
+    } on StorageException catch (e) {
+      AppLogger.error('StorageException deleting profile photo $existingPath', e, null, 'StorageService');
+    } catch (e, stack) {
+      AppLogger.error('Error deleting profile photo $existingPath', e, stack, 'StorageService');
+      throw const DatabaseFailure('Failed to remove profile photo.');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7. TIME-LIMITED SIGNED URL GENERATION
+  // ---------------------------------------------------------------------------
+  /// Generates a temporary 1-hour signed URL for viewing a private field photo:
   Future<String?> getSignedPhotoUrl(
     String storagePath, {
     int expiresInSeconds = AppConstants.photoSignedUrlDurationSeconds,
   }) async {
     if (storagePath.trim().isEmpty) return null;
 
-    // If already a full URL (e.g., placeholder in tests/demo), return as is
     if (storagePath.startsWith('http://') || storagePath.startsWith('https://')) {
       return storagePath;
     }
 
-    // Demo Mode handling
     if (_isDemoMode || _client == null) {
-      // In demo mode without network images, return null or demo placeholder
       return null;
     }
 
@@ -233,16 +431,45 @@ class StorageService {
     }
   }
 
+  /// Generates a temporary 1-hour signed URL for viewing a profile photo:
+  Future<String?> getSignedProfilePhotoUrl(
+    String storagePath, {
+    int expiresInSeconds = AppConstants.photoSignedUrlDurationSeconds,
+  }) async {
+    if (storagePath.trim().isEmpty) return null;
+
+    if (storagePath.startsWith('http://') || storagePath.startsWith('https://')) {
+      return storagePath;
+    }
+
+    if (_isDemoMode || _client == null) {
+      return null;
+    }
+
+    try {
+      final signedUrl = await _client.storage
+          .from(AppConstants.profilePhotosBucket)
+          .createSignedUrl(storagePath, expiresInSeconds);
+
+      return signedUrl;
+    } on StorageException catch (e) {
+      AppLogger.error('StorageException creating signed profile photo URL for $storagePath', e, null, 'StorageService');
+      return null;
+    } catch (e, stack) {
+      AppLogger.error('Error creating signed profile photo URL for $storagePath', e, stack, 'StorageService');
+      return null;
+    }
+  }
+
   // ---------------------------------------------------------------------------
-  // 5. DELETE PHOTO FROM PRIVATE STORAGE
+  // 8. DELETE FIELD PRACHAR PHOTO
   // ---------------------------------------------------------------------------
-  /// Deletes an uploaded photo from the private bucket:
   Future<void> deletePracharPhoto(String storagePath) async {
     if (storagePath.trim().isEmpty) return;
 
-    // Demo Mode
     if (_isDemoMode || _client == null) {
       AppLogger.info('Demo Mode: Simulating photo deletion for $storagePath', 'StorageService');
+      _demoImageCache.remove(storagePath);
       return;
     }
 
@@ -258,7 +485,7 @@ class StorageService {
 }
 
 // -----------------------------------------------------------------------------
-// WORKER FUNCTION RUN BY compute() (Background thread image compression)
+// WORKER FUNCTION RUN BY compute() (Background thread image compression & EXIF stripping)
 // -----------------------------------------------------------------------------
 CompressedImageResult _compressImageWorker(Map<String, dynamic> params) {
   final rawBytes = params['rawBytes'] as Uint8List;
@@ -271,7 +498,14 @@ CompressedImageResult _compressImageWorker(Map<String, dynamic> params) {
     throw Exception('Failed to decode image data. Please choose a different photo.');
   }
 
-  // 2. Resize if either width or height exceeds maximum dimension
+  // 2. Strip EXIF & Geolocation Metadata
+  try {
+    decoded.exif.clear();
+  } catch (_) {
+    // Ignore if exif is absent
+  }
+
+  // 3. Resize if either width or height exceeds maximum dimension (1280px)
   if (decoded.width > maxDim || decoded.height > maxDim) {
     if (decoded.width >= decoded.height) {
       decoded = img.copyResize(decoded, width: maxDim);
@@ -280,9 +514,8 @@ CompressedImageResult _compressImageWorker(Map<String, dynamic> params) {
     }
   }
 
-  // 3. Compress: Convert to clean, optimized JPEG or PNG
-  // Start with 80% quality
-  int quality = 80;
+  // 4. Compress: Convert to clean, optimized JPEG with quality 80
+  int quality = AppConstants.defaultPhotoQuality;
   Uint8List compressed = Uint8List.fromList(img.encodeJpg(decoded, quality: quality));
 
   // If still above 500 KB target, reduce quality progressively
@@ -299,4 +532,5 @@ CompressedImageResult _compressImageWorker(Map<String, dynamic> params) {
     compressedSizeBytes: compressed.lengthInBytes,
   );
 }
+
 

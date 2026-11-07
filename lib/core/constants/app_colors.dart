@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// ==============================================================================
-/// PSSM ODISHA COORDINATOR HUB - THEME COLORS & PALETTE
+/// PSSM ODISHA DHYAN PRACHARAK - THEME COLORS & PALETTE
 /// ==============================================================================
 ///
 /// What this file does:

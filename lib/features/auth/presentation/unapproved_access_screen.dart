@@ -56,7 +56,7 @@ class _UnapprovedAccessScreenState extends ConsumerState<UnapprovedAccessScreen>
           SnackBar(
             backgroundColor: AppColors.saffronPrimary,
             content: Text(
-              result['message'] as String? ?? 'Invitation claimed! Welcome to PSSM Odisha Hub.',
+              result['message'] as String? ?? 'Invitation claimed! Welcome to PSSM Odisha Dhyan Pracharak.',
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
           ),

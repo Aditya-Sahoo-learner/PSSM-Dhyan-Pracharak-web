@@ -50,6 +50,7 @@ import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_scaffold.dart';
 import '../../../shared/widgets/empty_state_card.dart';
 import '../../../shared/widgets/role_badge.dart';
+import '../../../shared/widgets/secure_image_widget.dart';
 
 class AdminUsersScreen extends ConsumerStatefulWidget {
   const AdminUsersScreen({super.key});
@@ -446,6 +447,39 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
                               ],
                             ),
                           ),
+
+                        // Unique Member ID (Immutable)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 14),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: AppColors.saffronContainer,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppColors.saffronPrimary.withValues(alpha: 0.3)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.verified, size: 16, color: AppColors.saffronDark),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('Unique Member ID (Immutable)', style: TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+                                    Text(
+                                      user.memberId ?? 'Pending Approval (Generated on activation)',
+                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.onSaffronContainer),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Tooltip(
+                                message: 'Member ID is generated strictly by database sequence and is immutable.',
+                                child: Icon(Icons.lock_outline, size: 16, color: AppColors.textTertiary),
+                              ),
+                            ],
+                          ),
+                        ),
 
                         // Full Name
                         TextFormField(
@@ -1021,16 +1055,12 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                CircleAvatar(
+                                SecureImageWidget(
+                                  storagePath: user.photoPath,
+                                  fallbackInitials: user.fullName.isNotEmpty ? user.fullName[0].toUpperCase() : '?',
+                                  canEdit: false,
+                                  isCircle: true,
                                   radius: 20,
-                                  backgroundColor: user.isActive ? AppColors.saffronContainer : Colors.grey.shade200,
-                                  child: Text(
-                                    user.fullName.isNotEmpty ? user.fullName[0].toUpperCase() : '?',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: user.isActive ? AppColors.saffronDark : Colors.grey,
-                                    ),
-                                  ),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
@@ -1104,6 +1134,19 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
                                             const Icon(Icons.phone_outlined, size: 13, color: AppColors.textSecondary),
                                             const SizedBox(width: 4),
                                             Text(user.phoneNumber!, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                                          ],
+                                        ),
+                                      ],
+                                      if (user.memberId != null) ...[
+                                        const SizedBox(height: 3),
+                                        Row(
+                                          children: [
+                                            const Icon(Icons.verified, size: 13, color: AppColors.saffronDark),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              user.memberId!,
+                                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.saffronDark),
+                                            ),
                                           ],
                                         ),
                                       ],

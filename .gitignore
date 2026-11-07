@@ -10,6 +10,8 @@ build/
 # Secrets & Environment Variables (CRITICAL: NEVER COMMIT CREDENTIALS)
 .env
 .env*.local
+.env.production
+.env*.production
 *.key
 *.jks
 *.keystore

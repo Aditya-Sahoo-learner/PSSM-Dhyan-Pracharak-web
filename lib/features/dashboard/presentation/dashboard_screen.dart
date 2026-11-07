@@ -31,6 +31,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../models/user_role.dart';
 import '../../../routing/route_paths.dart';
@@ -65,15 +66,20 @@ class DashboardScreen extends ConsumerWidget {
           awaitingReviewCount: 0,
         );
 
-    final lowStockCount = ref.watch(lowStockCountProvider).valueOrNull ?? 0;
+    // Low-stock counter is strictly watched only when Phase 8 module is enabled
+    final lowStockCount = AppConstants.materialsModuleEnabled
+        ? (ref.watch(lowStockCountProvider).valueOrNull ?? 0)
+        : 0;
 
     return AppScaffold(
       // [CUSTOMIZE HERE] Top Bar Screen Title
-      title: 'Odisha Coordinator Hub',
+      title: 'PSSM Odisha Dhyan Pracharak',
       child: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(pracharStatsProvider);
-          ref.invalidate(lowStockCountProvider);
+          if (AppConstants.materialsModuleEnabled) {
+            ref.invalidate(lowStockCountProvider);
+          }
         },
         child: ListView(
           padding: AppDimensions.screenPadding,
@@ -197,9 +203,9 @@ class DashboardScreen extends ConsumerWidget {
             ],
 
             // -------------------------------------------------------------------
-            // State Admin "Low-Stock Alert" Card (Phase 8)
+            // State Admin "Low-Stock Alert" Card (Phase 8 - Feature Flag Protected)
             // -------------------------------------------------------------------
-            if (isStateAdmin && lowStockCount > 0) ...[
+            if (AppConstants.materialsModuleEnabled && isStateAdmin && lowStockCount > 0) ...[
               Card(
                 color: Colors.red.shade50,
                 shape: RoundedRectangleBorder(
@@ -367,69 +373,73 @@ class DashboardScreen extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: AppButton(
-                    label: 'Materials Catalogue',
-                    icon: Icons.library_books,
-                    isOutlined: true,
-                    onPressed: () => context.go(RoutePaths.materials),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: AppButton(
-                    label: 'Inventory Stock',
-                    icon: Icons.inventory_2,
-                    isOutlined: true,
-                    onPressed: () => context.go(RoutePaths.materialStock),
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 20),
-
-            // Informational card summarizing Phase 8 Features
-            Container(
-              padding: const EdgeInsets.all(16.0),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceVariant,
-                borderRadius: BorderRadius.circular(AppDimensions.radiusMedium),
-                border: Border.all(color: AppColors.outlineVariant),
-              ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            if (AppConstants.materialsModuleEnabled) ...[
+              const SizedBox(height: 8),
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Icon(Icons.check_circle_rounded, color: AppColors.meditationGreen, size: 20),
-                      SizedBox(width: 8),
-                      Text(
-                        'Phase 8: Materials & Distribution Active',
-                        style: TextStyle(
-                          fontSize: 14.0,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ],
+                  Expanded(
+                    child: AppButton(
+                      label: 'Materials Catalogue',
+                      icon: Icons.library_books,
+                      isOutlined: true,
+                      onPressed: () => context.go(RoutePaths.materials),
+                    ),
                   ),
-                  SizedBox(height: 6),
-                  Text(
-                    '• Meditation books, pamphlets, caps, posters, and banners catalogue.\n'
-                    '• Multi-tier inventory tracking across State HQ, District, and Kendras.\n'
-                    '• Non-negative stock enforced atomically via PostgreSQL RPCs.\n'
-                    '• Requisitions approval queue and dispatch/receipt confirmation workflow.\n'
-                    '• Low-stock alert cards and permanent movement audit logging.',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.45),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: AppButton(
+                      label: 'Inventory Stock',
+                      icon: Icons.inventory_2,
+                      isOutlined: true,
+                      onPressed: () => context.go(RoutePaths.materialStock),
+                    ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 24),
+            ],
+
+            const SizedBox(height: 20),
+
+            // Informational card summarizing Phase 8 Features (Controlled by flag)
+            if (AppConstants.materialsModuleEnabled) ...[
+              Container(
+                padding: const EdgeInsets.all(16.0),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceVariant,
+                  borderRadius: BorderRadius.circular(AppDimensions.radiusMedium),
+                  border: Border.all(color: AppColors.outlineVariant),
+                ),
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.check_circle_rounded, color: AppColors.meditationGreen, size: 20),
+                        SizedBox(width: 8),
+                        Text(
+                          'Phase 8: Materials & Distribution Active',
+                          style: TextStyle(
+                            fontSize: 14.0,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 6),
+                    Text(
+                      '• Meditation books, pamphlets, caps, posters, and banners catalogue.\n'
+                      '• Multi-tier inventory tracking across State HQ, District, and Kendras.\n'
+                      '• Non-negative stock enforced atomically via PostgreSQL RPCs.\n'
+                      '• Requisitions approval queue and dispatch/receipt confirmation workflow.\n'
+                      '• Low-stock alert cards and permanent movement audit logging.',
+                      style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.45),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+            ],
           ],
         ),
       ),

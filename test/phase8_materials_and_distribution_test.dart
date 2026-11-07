@@ -24,6 +24,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:dhyanajoga/core/constants/app_constants.dart';
 import 'package:dhyanajoga/core/errors/failure.dart';
 import 'package:dhyanajoga/features/dashboard/presentation/dashboard_screen.dart';
 import 'package:dhyanajoga/features/materials/presentation/materials_catalogue_screen.dart';
@@ -34,6 +35,8 @@ import 'package:dhyanajoga/models/app_user.dart';
 import 'package:dhyanajoga/models/material_model.dart';
 import 'package:dhyanajoga/models/material_request_model.dart';
 import 'package:dhyanajoga/models/user_role.dart';
+import 'package:dhyanajoga/routing/app_router.dart';
+import 'package:dhyanajoga/routing/route_paths.dart';
 import 'package:dhyanajoga/services/auth_service.dart';
 import 'package:dhyanajoga/services/materials_service.dart';
 
@@ -96,7 +99,11 @@ void main() {
     MaterialsService.resetDemoStoreForTesting();
   });
 
-  group('Phase 8: Role Permission Boundaries', () {
+  const skipActivePhase8 = !AppConstants.materialsModuleEnabled
+      ? 'Phase 8 Materials module is temporarily deactivated via AppConstants.materialsModuleEnabled = false'
+      : null;
+
+  group('Phase 8: Role Permission Boundaries', skip: skipActivePhase8, () {
     test('State Admin can add a new material to the catalogue', () async {
       final container = ProviderContainer(
         overrides: [
@@ -201,7 +208,7 @@ void main() {
     });
   });
 
-  group('Phase 8: Atomic Non-Negative Stock Guarantee', () {
+  group('Phase 8: Atomic Non-Negative Stock Guarantee', skip: skipActivePhase8, () {
     test('Stock adjustment that would reduce inventory below zero is REJECTED', () async {
       final container = ProviderContainer(
         overrides: [
@@ -249,7 +256,7 @@ void main() {
     });
   });
 
-  group('Phase 8: Distribution Requisition Lifecycle & Partial Fulfillment', () {
+  group('Phase 8: Distribution Requisition Lifecycle & Partial Fulfillment', skip: skipActivePhase8, () {
     test('End-to-End Requisition Lifecycle: Submit -> Approve -> Dispatch -> Confirm Receipt', () async {
       // 1. Submit Request as District Coordinator
       final coordContainer = ProviderContainer(
@@ -391,7 +398,7 @@ void main() {
     });
   });
 
-  group('Phase 8: Low-Stock Alert System', () {
+  group('Phase 8: Low-Stock Alert System', skip: skipActivePhase8, () {
     test('getLowStockCount correctly detects materials below threshold', () async {
       final container = ProviderContainer(
         overrides: [
@@ -414,7 +421,7 @@ void main() {
     });
   });
 
-  group('Phase 8: Widget Presentation Tests', () {
+  group('Phase 8: Widget Presentation Tests', skip: skipActivePhase8, () {
     testWidgets('MaterialsCatalogueScreen renders search, category chips, and material cards', (tester) async {
       await tester.pumpWidget(
         createTestWidget(
@@ -492,6 +499,102 @@ void main() {
       expect(find.text('Materials Catalogue'), findsOneWidget);
       expect(find.text('Inventory Stock'), findsOneWidget);
       expect(find.text('Phase 8: Materials & Distribution Active'), findsOneWidget);
+    });
+  });
+
+  group('Phase 8: Deactivation & Route Redirection When Flag is False', () {
+    testWidgets('Materials drawer menu items and dashboard widgets are hidden when disabled', (tester) async {
+      await tester.pumpWidget(
+        createTestWidget(
+          user: stateAdminUser,
+          child: const DashboardScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Dashboard must not show low-stock alert or materials buttons or status card
+      expect(find.textContaining('Below Minimum Stock Level'), findsNothing);
+      expect(find.text('Materials Catalogue'), findsNothing);
+      expect(find.text('Inventory Stock'), findsNothing);
+      expect(find.text('Phase 8: Materials & Distribution Active'), findsNothing);
+
+      // Open drawer
+      final scaffoldState = tester.state<ScaffoldState>(find.byType(Scaffold));
+      scaffoldState.openDrawer();
+      await tester.pumpAndSettle();
+
+      // Drawer must not contain Phase 8 menu options
+      expect(find.text('Materials Catalogue (ସାମଗ୍ରୀ)'), findsNothing);
+      expect(find.text('Inventory & Stock Levels (ମହଜୁଦ)'), findsNothing);
+      expect(find.text('Requisitions & Dispatches (ଅନୁରୋଧ)'), findsNothing);
+      expect(find.text('Movement History (ଚଳନ ବିବରଣୀ)'), findsNothing);
+    });
+
+    testWidgets('Material routes redirect to dashboard for every role when disabled', (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          isDemoModeProvider.overrideWith((ref) => true),
+          currentUserProfileProvider.overrideWith((ref) => Future.value(stateAdminUser)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final router = container.read(appRouterProvider);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify dashboard is reached initially
+      expect(find.text('PSSM Odisha Dhyan Pracharak'), findsWidgets);
+
+      // Attempt to navigate to /materials
+      router.go(RoutePaths.materials);
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, equals(RoutePaths.dashboard));
+
+      // Attempt to navigate to /material-stock
+      router.go('/material-stock');
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, equals(RoutePaths.dashboard));
+
+      // Attempt to navigate to /material-requests
+      router.go('/material-requests');
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, equals(RoutePaths.dashboard));
+
+      // Attempt to navigate to /material-request-new
+      router.go('/material-request-new');
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, equals(RoutePaths.dashboard));
+
+      // Attempt to navigate to /material-transactions
+      router.go('/material-transactions');
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, equals(RoutePaths.dashboard));
+
+      // Also verify canonical route paths redirect as well
+      router.go(RoutePaths.materialStock);
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, equals(RoutePaths.dashboard));
+
+      router.go(RoutePaths.materialRequests);
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, equals(RoutePaths.dashboard));
+
+      router.go(RoutePaths.addMaterialRequest);
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, equals(RoutePaths.dashboard));
+
+      router.go(RoutePaths.materialTransactions);
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, equals(RoutePaths.dashboard));
     });
   });
 }

@@ -35,6 +35,7 @@ import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_scaffold.dart';
 import '../../../shared/widgets/empty_state_card.dart';
 import '../../../shared/widgets/role_badge.dart';
+import '../../../shared/widgets/secure_image_widget.dart';
 
 class PeopleScreen extends ConsumerStatefulWidget {
   const PeopleScreen({super.key});
@@ -348,101 +349,126 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       elevation: 0.7,
-      child: Padding(
-        padding: AppDimensions.cardPadding,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Avatar
-            CircleAvatar(
-              radius: 22,
-              backgroundColor: AppColors.saffronContainer,
-              child: Text(
-                person.fullName.isNotEmpty ? person.fullName[0].toUpperCase() : 'P',
-                style: const TextStyle(
-                  color: AppColors.saffronPrimary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () {
+          context.push(RoutePaths.idCard, extra: person);
+        },
+        child: Padding(
+          padding: AppDimensions.cardPadding,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Avatar via Reusable SecureImageWidget
+              SecureImageWidget(
+                storagePath: person.photoPath,
+                fallbackInitials: person.fullName.isNotEmpty ? person.fullName[0].toUpperCase() : 'P',
+                canEdit: false,
+                isCircle: true,
+                radius: 22,
               ),
-            ),
-            const SizedBox(width: 14),
+              const SizedBox(width: 14),
 
-            // Details
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    person.fullName,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                  ),
-                  const SizedBox(height: 4),
-                  RoleBadge(role: person.role),
-                  const SizedBox(height: 6),
-
-                  // District
-                  if (person.assignedDistrict != null)
+              // Details
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Row(
                       children: [
-                        const Icon(Icons.location_on_outlined, size: 14, color: AppColors.textSecondary),
-                        const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            person.assignedDistrict!,
-                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            person.fullName,
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
                           ),
                         ),
+                        if (person.memberId != null) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.saffronContainer,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              person.memberId!,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.saffronDark,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
-
-                  // Phone Number (Displayed only when viewer is authorized)
-                  if (person.phoneNumber != null && person.phoneNumber!.isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        const Icon(Icons.phone_outlined, size: 14, color: AppColors.alertSuccess),
-                        const SizedBox(width: 4),
-                        SelectableText(
-                          person.phoneNumber!,
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.textPrimary),
-                        ),
-                        IconButton(
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                          icon: const Icon(Icons.copy, size: 14, color: AppColors.textTertiary),
-                          tooltip: 'Copy phone number',
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: person.phoneNumber!));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Phone number copied to clipboard!')),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
+                    RoleBadge(role: person.role),
+                    const SizedBox(height: 6),
 
-            // Active / Inactive badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: person.isActive ? AppColors.alertSuccess.withValues(alpha: 0.1) : Colors.grey.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                person.isActive ? 'Active' : 'Inactive',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  color: person.isActive ? AppColors.alertSuccess : Colors.grey,
+                    // District
+                    if (person.assignedDistrict != null)
+                      Row(
+                        children: [
+                          const Icon(Icons.location_on_outlined, size: 14, color: AppColors.textSecondary),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              person.assignedDistrict!,
+                              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            ),
+                          ),
+                        ],
+                      ),
+
+                    // Phone Number (Displayed only when viewer is authorized)
+                    if (person.phoneNumber != null && person.phoneNumber!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          const Icon(Icons.phone_outlined, size: 14, color: AppColors.alertSuccess),
+                          const SizedBox(width: 4),
+                          SelectableText(
+                            person.phoneNumber!,
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.textPrimary),
+                          ),
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            icon: const Icon(Icons.copy, size: 14, color: AppColors.textTertiary),
+                            tooltip: 'Copy phone number',
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: person.phoneNumber!));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Phone number copied to clipboard!')),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ),
-          ],
+
+              // Active / Inactive badge
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: person.isActive ? AppColors.alertSuccess.withValues(alpha: 0.1) : Colors.grey.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  person.isActive ? 'Active' : 'Inactive',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: person.isActive ? AppColors.alertSuccess : Colors.grey,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

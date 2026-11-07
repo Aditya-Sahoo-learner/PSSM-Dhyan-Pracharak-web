@@ -22,7 +22,7 @@ void main() {
     await tester.pump();
 
     // Verify Dashboard is reached in demo mode
-    expect(find.text('Odisha Coordinator Hub'), findsWidgets);
+    expect(find.text('PSSM Odisha Dhyan Pracharak'), findsWidgets);
     expect(find.text('Reports This Month'), findsOneWidget);
     expect(find.text('Approved Reports'), findsOneWidget);
   });
@@ -37,7 +37,7 @@ void main() {
     );
 
     // Verify presence of title, email input, and magic link button
-    expect(find.text('PSSM Odisha Portal Sign In'), findsOneWidget);
+    expect(find.text('PSSM Odisha Dhyan Pracharak'), findsWidgets);
     expect(find.byType(TextField), findsOneWidget);
     expect(find.text('Send Magic Sign-In Link'), findsOneWidget);
     expect(find.textContaining('Demo'), findsWidgets);

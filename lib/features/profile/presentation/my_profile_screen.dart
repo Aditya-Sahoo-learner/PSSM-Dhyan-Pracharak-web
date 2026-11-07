@@ -8,16 +8,16 @@
 // Allows the logged-in user to view their account information and safely edit:
 // - Full Name
 // - Mobile Phone Number
+// - Address / Village / City
+// - Preferred Language (Odia, Hindi, English)
+// - Short Bio / Seva Interest
 //
 // Security & Role Guard:
-// - Users CANNOT change their own role, assigned district, assigned center, or
-//   active status.
-// - These administrative fields are locked with clear explanation text.
-// - All updates are sent via `PeopleService.updateMyProfile` which touches ONLY
-//   the `full_name` and `phone` columns in Supabase.
-//
-// Who can edit this:
-// Safe to customize field labels, support contact notice, and button text marked with `[CUSTOMIZE HERE]`.
+// - Users CANNOT change their own member ID, role, assigned district, assigned center,
+//   or active status.
+// - Unique Member ID is generated strictly by database sequence and is immutable.
+// - All updates are sent via `PeopleService.updateMyProfile` which guards against
+//   unauthorized administrative modifications.
 // ==============================================================================
 
 import 'package:flutter/material.dart';
@@ -31,6 +31,7 @@ import '../../../services/people_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_scaffold.dart';
 import '../../../shared/widgets/role_badge.dart';
+import '../../../shared/widgets/secure_image_widget.dart';
 
 class MyProfileScreen extends ConsumerStatefulWidget {
   const MyProfileScreen({super.key});
@@ -44,6 +45,10 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
 
   late TextEditingController _nameController;
   late TextEditingController _phoneController;
+  late TextEditingController _addressController;
+  late TextEditingController _bioController;
+  String _selectedLanguage = 'odia';
+  bool _initializedFromUser = false;
 
   bool _isSaving = false;
   String? _errorMessage;
@@ -54,12 +59,16 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
     super.initState();
     _nameController = TextEditingController();
     _phoneController = TextEditingController();
+    _addressController = TextEditingController();
+    _bioController = TextEditingController();
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _phoneController.dispose();
+    _addressController.dispose();
+    _bioController.dispose();
     super.dispose();
   }
 
@@ -78,6 +87,9 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
         userId: userId,
         fullName: _nameController.text.trim(),
         phone: _phoneController.text.trim().isEmpty ? null : _phoneController.text.trim(),
+        address: _addressController.text.trim().isEmpty ? null : _addressController.text.trim(),
+        preferredLanguage: _selectedLanguage,
+        bio: _bioController.text.trim().isEmpty ? null : _bioController.text.trim(),
       );
 
       if (!mounted) return;
@@ -88,7 +100,7 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Your name and phone number have been updated.'),
+          content: Text('Your personal details have been updated successfully.'),
           backgroundColor: AppColors.alertSuccess,
         ),
       );
@@ -107,7 +119,6 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
     final isDemo = ref.watch(isDemoModeProvider);
 
     return AppScaffold(
-      // [CUSTOMIZE HERE] Screen Title
       title: 'My Profile (ମୋର ପ୍ରୋଫାଇଲ୍)',
       child: userProfileAsync.when(
         loading: () => const Center(
@@ -149,11 +160,13 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
           }
 
           // Populate controllers on first load
-          if (_nameController.text.isEmpty && user.fullName.isNotEmpty) {
+          if (!_initializedFromUser) {
             _nameController.text = user.fullName;
-          }
-          if (_phoneController.text.isEmpty && (user.phoneNumber != null)) {
-            _phoneController.text = user.phoneNumber!;
+            _phoneController.text = user.phoneNumber ?? '';
+            _addressController.text = user.address ?? '';
+            _bioController.text = user.bio ?? '';
+            _selectedLanguage = user.preferredLanguage;
+            _initializedFromUser = true;
           }
 
           return Form(
@@ -227,45 +240,112 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
                     ),
                   ),
 
-                // Top Profile Badge Card
+                // Top Profile Badge Card with ID Card Link
                 Card(
-                  elevation: 0.8,
+                  elevation: 1.0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   child: Padding(
-                    padding: const EdgeInsets.all(20.0),
-                    child: Row(
+                    padding: const EdgeInsets.all(18.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        CircleAvatar(
-                          radius: 30,
-                          backgroundColor: AppColors.saffronPrimary,
-                          child: Text(
-                            user.fullName.isNotEmpty ? user.fullName[0].toUpperCase() : 'P',
-                            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Colors.white),
-                          ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SecureImageWidget(
+                              storagePath: user.photoPath,
+                              fallbackInitials: user.fullName.isNotEmpty ? user.fullName[0].toUpperCase() : 'P',
+                              canEdit: true,
+                              isCircle: true,
+                              radius: 34,
+                              onPhotoUploaded: (_) {
+                                ref.invalidate(currentUserProfileProvider);
+                              },
+                              onPhotoRemoved: () {
+                                ref.invalidate(currentUserProfileProvider);
+                              },
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    user.fullName,
+                                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    user.email,
+                                    style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      RoleBadge(role: user.role),
+                                      if (user.memberId != null)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.saffronContainer,
+                                            borderRadius: BorderRadius.circular(6),
+                                            border: Border.all(color: AppColors.saffronPrimary.withValues(alpha: 0.3)),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.verified, size: 13, color: AppColors.saffronDark),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                user.memberId!,
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: AppColors.onSaffronContainer,
+                                                  letterSpacing: 0.5,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        )
+                                      else
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: Colors.grey.withValues(alpha: 0.15),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: const Text(
+                                            'Member ID: Pending Approval',
+                                            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                user.fullName,
-                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                user.email,
-                                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                              ),
-                              if (user.phoneNumber != null && user.phoneNumber!.isNotEmpty) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  user.phoneNumber!,
-                                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                                ),
-                              ],
-                              const SizedBox(height: 8),
-                              RoleBadge(role: user.role),
-                            ],
+                        const SizedBox(height: 16),
+                        const Divider(height: 1),
+                        const SizedBox(height: 12),
+                        // Action to View Digital ID Card
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: () => context.push(RoutePaths.idCard),
+                            icon: const Icon(Icons.badge_outlined, size: 18),
+                            label: const Text('View My PSSM ID Card (ପରିଚୟ ପତ୍ର)'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.saffronPrimary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            ),
                           ),
                         ),
                       ],
@@ -306,7 +386,62 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
                     labelText: 'Phone Number',
                     hintText: '+91 94370 12345',
                     prefixIcon: Icon(Icons.phone_outlined),
-                    helperText: 'Visible only to authorized District Coordinators and State Admins',
+                    helperText: 'Visible to assigned District Coordinator and State Admins',
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Address / Village / City
+                TextFormField(
+                  controller: _addressController,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Address / Village / City (ଠିକଣା / ଗ୍ରାମ / ସହର)',
+                    hintText: 'e.g. Village Kantabada, Near Jagannath Temple, Begunia',
+                    prefixIcon: Icon(Icons.home_outlined),
+                    helperText: 'Optional. Used for local coordination and seva activities',
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Preferred Language
+                DropdownButtonFormField<String>(
+                  initialValue: _selectedLanguage,
+                  decoration: const InputDecoration(
+                    labelText: 'Preferred Language (ପ୍ରାଥମିକ ଭାଷା)',
+                    prefixIcon: Icon(Icons.language_outlined),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'odia',
+                      child: Text('ଓଡ଼ିଆ (Odia)'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'hindi',
+                      child: Text('हिन्दी (Hindi)'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'english',
+                      child: Text('English'),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _selectedLanguage = val);
+                    }
+                  },
+                ),
+                const SizedBox(height: 14),
+
+                // Short Bio / Seva Focus
+                TextFormField(
+                  controller: _bioController,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Short Bio / Seva Interest (ସେବା ରୁଚି / ସଂକ୍ଷିପ୍ତ ପରିଚୟ)',
+                    hintText: 'e.g. Daily anapanasati meditation master, book prachar volunteer...',
+                    prefixIcon: Icon(Icons.edit_note_outlined),
+                    helperText: 'Optional. Describe your meditation background and seva areas',
                   ),
                 ),
                 const SizedBox(height: 24),
@@ -328,6 +463,16 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
                   child: Column(
                     children: [
                       _buildLockedField(
+                        icon: Icons.confirmation_number_outlined,
+                        label: 'Unique Member ID (ସଦସ୍ୟ କ୍ରମିକ ସଂଖ୍ୟା)',
+                        value: user.memberId ?? 'Pending Admin Approval (ଅନୁମୋଦନ ଅପେକ୍ଷିତ)',
+                        subValue: user.memberId != null
+                            ? 'Immutable ID generated by database sequence'
+                            : 'Assigned automatically upon account approval',
+                        color: user.memberId != null ? AppColors.saffronDark : AppColors.textSecondary,
+                      ),
+                      const Divider(height: 18),
+                      _buildLockedField(
                         icon: Icons.badge_outlined,
                         label: 'Role',
                         value: user.role?.displayName ?? 'Pending Approval (ଅନୁମୋଦନ ବାକି)',
@@ -339,6 +484,12 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
                         label: 'Assigned District',
                         value: user.assignedDistrict ?? 'All 30 Districts (Statewide)',
                         subValue: user.assignedDistrict == null ? 'State Administration' : null,
+                      ),
+                      const Divider(height: 18),
+                      _buildLockedField(
+                        icon: Icons.temple_buddhist_outlined,
+                        label: 'Assigned Kendra (Center)',
+                        value: user.assignedCenterId ?? 'Statewide / None',
                       ),
                       const Divider(height: 18),
                       _buildLockedField(
@@ -362,8 +513,8 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen> {
                       SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Role, District assignment, and Active status are governed by PostgreSQL Row Level Security. '
-                          'To request a district transfer or role change, contact the PSSM Odisha State Admin.',
+                          'Member ID, Role, District assignment, and Active status are governed by PostgreSQL Row Level Security '
+                          'and triggers. To request a district transfer or role change, contact the PSSM Odisha State Admin.',
                           style: TextStyle(fontSize: 11, color: AppColors.textTertiary, height: 1.3),
                         ),
                       ),

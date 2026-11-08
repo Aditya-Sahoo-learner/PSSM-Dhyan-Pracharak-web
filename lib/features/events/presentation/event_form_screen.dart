@@ -38,8 +38,10 @@ import '../../../models/user_role.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/centers_service.dart';
 import '../../../services/events_service.dart';
+import '../../../services/storage_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_scaffold.dart';
+import '../../../shared/widgets/multi_photo_picker_widget.dart';
 
 class EventFormScreen extends ConsumerStatefulWidget {
   final EventModel? initialEvent;
@@ -69,6 +71,10 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
 
   bool _isSaving = false;
   String? _errorMessage;
+
+  List<PendingPhotoItem> _pendingPhotos = [];
+  List<ExistingPhotoItem> _existingPhotos = [];
+  String? _savedEventId;
 
   @override
   void initState() {
@@ -101,6 +107,86 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     _selectedDistrict = event?.district ?? AppConstants.odishaDistricts.first;
     _selectedCenterId = event?.centerId;
     _selectedStatus = event?.status ?? AppConstants.eventScheduled;
+
+    if (event != null) {
+      _savedEventId = event.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadExistingPhotos(event.id);
+      });
+    }
+  }
+
+  Future<void> _loadExistingPhotos(String eventId) async {
+    try {
+      final photos = await ref.read(eventsServiceProvider).fetchEventPhotos(eventId);
+      if (!mounted) return;
+      setState(() {
+        _existingPhotos = photos.map((p) {
+          return ExistingPhotoItem(
+            id: p.id,
+            storagePath: p.storagePath,
+            isPrimary: p.isPrimary,
+            sortOrder: p.sortOrder,
+          );
+        }).toList();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _handleDeleteExistingPhoto(ExistingPhotoItem photo) async {
+    final eventId = _savedEventId ?? widget.initialEvent?.id;
+    if (eventId == null) return;
+    try {
+      await ref.read(eventsServiceProvider).deleteEventPhoto(
+            photoId: photo.id,
+            eventId: eventId,
+            storagePath: photo.storagePath,
+          );
+      setState(() {
+        _existingPhotos.removeWhere((p) => p.id == photo.id);
+        if (photo.isPrimary && _existingPhotos.isNotEmpty) {
+          _existingPhotos[0] = ExistingPhotoItem(
+            id: _existingPhotos[0].id,
+            storagePath: _existingPhotos[0].storagePath,
+            isPrimary: true,
+            sortOrder: _existingPhotos[0].sortOrder,
+          );
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to delete photo: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleSetExistingPrimary(String photoId) async {
+    final eventId = _savedEventId ?? widget.initialEvent?.id;
+    if (eventId == null) return;
+    try {
+      await ref.read(eventsServiceProvider).setEventPrimaryPhoto(
+            photoId: photoId,
+            eventId: eventId,
+          );
+      setState(() {
+        _existingPhotos = _existingPhotos.map((p) {
+          return ExistingPhotoItem(
+            id: p.id,
+            storagePath: p.storagePath,
+            isPrimary: p.id == photoId,
+            sortOrder: p.sortOrder,
+          );
+        }).toList();
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to set primary banner: $e')),
+        );
+      }
+    }
   }
 
   TimeOfDay? _parseTimeString(String timeStr) {
@@ -202,24 +288,34 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
 
     try {
       final eventsService = ref.read(eventsServiceProvider);
+      final EventModel savedEvent;
       if (widget.initialEvent == null) {
-        await eventsService.createEvent(eventToSave);
+        savedEvent = await eventsService.createEvent(eventToSave);
       } else {
-        await eventsService.updateEvent(eventToSave);
+        savedEvent = await eventsService.updateEvent(eventToSave);
       }
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: AppColors.saffronDark,
-            content: Text(
-              widget.initialEvent == null
-                  ? 'Event scheduled successfully! (କାର୍ଯ୍ୟକ୍ରମ ସଫଳତାର ସହ ଯୋଗ କରାଗଲା)'
-                  : 'Event updated successfully! (କାର୍ଯ୍ୟକ୍ରମ ଅପଡେଟ୍ ହେଲା)',
+      _savedEventId = savedEvent.id;
+
+      ref.invalidate(eventsListProvider);
+      ref.invalidate(eventPhotosProvider(savedEvent.id));
+
+      if (_pendingPhotos.isNotEmpty) {
+        await _uploadPendingPhotos(savedEvent.id);
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.saffronDark,
+              content: Text(
+                widget.initialEvent == null
+                    ? 'Event scheduled successfully! (କାର୍ଯ୍ୟକ୍ରମ ସଫଳତାର ସହ ଯୋଗ କରାଗଲା)'
+                    : 'Event updated successfully! (କାର୍ଯ୍ୟକ୍ରମ ଅପଡେଟ୍ ହେଲା)',
+              ),
             ),
-          ),
-        );
-        context.pop();
+          );
+          context.pop();
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -227,6 +323,128 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
           _errorMessage = e.toString().replaceAll('Exception: ', '');
           _isSaving = false;
         });
+      }
+    }
+  }
+
+  Future<void> _uploadPendingPhotos(String eventId) async {
+    final storageService = ref.read(storageServiceProvider);
+    final eventsService = ref.read(eventsServiceProvider);
+
+    bool hasAnyFailure = false;
+
+    for (var i = 0; i < _pendingPhotos.length; i++) {
+      final item = _pendingPhotos[i];
+      if (item.uploadState == PhotoUploadState.success) continue;
+
+      setState(() {
+        item.uploadState = PhotoUploadState.uploading;
+        item.error = null;
+      });
+
+      try {
+        final storagePath = await storageService.uploadEventPhoto(
+          eventId: eventId,
+          imageBytes: item.bytes,
+          extension: item.extension,
+        );
+
+        await eventsService.addEventPhoto(
+          eventId: eventId,
+          storagePath: storagePath,
+          isPrimary: item.isPrimary,
+          sortOrder: i,
+        );
+
+        setState(() {
+          item.uploadState = PhotoUploadState.success;
+          item.uploadedStoragePath = storagePath;
+        });
+      } catch (e) {
+        hasAnyFailure = true;
+        setState(() {
+          item.uploadState = PhotoUploadState.failed;
+          item.error = e.toString().replaceAll('Exception: ', '');
+        });
+      }
+    }
+
+    ref.invalidate(eventsListProvider);
+    ref.invalidate(eventPhotosProvider(eventId));
+
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    if (hasAnyFailure) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Event saved, but some photos failed to upload. Tap "Retry" on failed photos.'),
+          backgroundColor: AppColors.alertWarning,
+          duration: Duration(seconds: 4),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.saffronDark,
+          content: Text(
+            widget.initialEvent == null
+                ? 'Event scheduled with photos successfully!'
+                : 'Event and photos updated successfully!',
+          ),
+        ),
+      );
+      context.pop();
+    }
+  }
+
+  Future<void> _retryUploadPhoto(PendingPhotoItem item) async {
+    final eventId = _savedEventId ?? widget.initialEvent?.id;
+    if (eventId == null) return;
+
+    final storageService = ref.read(storageServiceProvider);
+    final eventsService = ref.read(eventsServiceProvider);
+
+    setState(() {
+      item.uploadState = PhotoUploadState.uploading;
+      item.error = null;
+    });
+
+    try {
+      final storagePath = await storageService.uploadEventPhoto(
+        eventId: eventId,
+        imageBytes: item.bytes,
+        extension: item.extension,
+      );
+
+      await eventsService.addEventPhoto(
+        eventId: eventId,
+        storagePath: storagePath,
+        isPrimary: item.isPrimary,
+      );
+
+      setState(() {
+        item.uploadState = PhotoUploadState.success;
+        item.uploadedStoragePath = storagePath;
+      });
+
+      ref.invalidate(eventPhotosProvider(eventId));
+      ref.invalidate(eventsListProvider);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo uploaded successfully!')),
+        );
+      }
+    } catch (e) {
+      setState(() {
+        item.uploadState = PhotoUploadState.failed;
+        item.error = e.toString().replaceAll('Exception: ', '');
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Retry failed: ${item.error}')),
+        );
       }
     }
   }
@@ -619,6 +837,23 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                 decoration: const InputDecoration(
                   hintText: 'Add guidelines for participants (e.g. bring meditation mats, vegetarian prasadam will be served)...',
                 ),
+              ),
+              const SizedBox(height: 24),
+
+              // Photos Section
+              MultiPhotoPickerWidget(
+                maxPhotos: AppConstants.maxEventPhotos,
+                bucket: AppConstants.eventPhotosBucket,
+                entityName: 'Event',
+                primaryLabel: 'Banner Photo',
+                existingPhotos: _existingPhotos,
+                pendingPhotos: _pendingPhotos,
+                onPendingPhotosChanged: (updated) {
+                  setState(() => _pendingPhotos = updated);
+                },
+                onExistingPhotoDeleted: _handleDeleteExistingPhoto,
+                onSetExistingPrimary: _handleSetExistingPrimary,
+                onRetryUpload: _retryUploadPhoto,
               ),
               const SizedBox(height: 24),
 

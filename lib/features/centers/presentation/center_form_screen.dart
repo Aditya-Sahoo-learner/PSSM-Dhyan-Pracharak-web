@@ -29,8 +29,10 @@ import '../../../models/user_role.dart';
 import '../../../routing/route_paths.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/centers_service.dart';
+import '../../../services/storage_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_scaffold.dart';
+import '../../../shared/widgets/multi_photo_picker_widget.dart';
 
 class CenterFormScreen extends ConsumerStatefulWidget {
   /// The center to edit (null when creating a new center)
@@ -61,6 +63,10 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
   bool _isSaving = false;
   String? _errorMessage;
 
+  List<PendingPhotoItem> _pendingPhotos = [];
+  List<ExistingPhotoItem> _existingPhotos = [];
+  String? _savedCenterId;
+
   bool get _isEditing => widget.initialCenter != null;
 
   @override
@@ -80,6 +86,86 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
     _selectedDistrict = center?.district ?? AppConstants.odishaDistricts.first;
     _selectedCenterType = center?.centerType ?? AppConstants.centerTypes.first;
     _selectedStatus = center?.status ?? AppConstants.statusActive;
+
+    if (center != null) {
+      _savedCenterId = center.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadExistingPhotos(center.id);
+      });
+    }
+  }
+
+  Future<void> _loadExistingPhotos(String centerId) async {
+    try {
+      final photos = await ref.read(centersServiceProvider).fetchCenterPhotos(centerId);
+      if (!mounted) return;
+      setState(() {
+        _existingPhotos = photos.map((p) {
+          return ExistingPhotoItem(
+            id: p.id,
+            storagePath: p.storagePath,
+            isPrimary: p.isPrimary,
+            sortOrder: p.sortOrder,
+          );
+        }).toList();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _handleDeleteExistingPhoto(ExistingPhotoItem photo) async {
+    final centerId = _savedCenterId ?? widget.initialCenter?.id;
+    if (centerId == null) return;
+    try {
+      await ref.read(centersServiceProvider).deleteCenterPhoto(
+            photoId: photo.id,
+            centerId: centerId,
+            storagePath: photo.storagePath,
+          );
+      setState(() {
+        _existingPhotos.removeWhere((p) => p.id == photo.id);
+        if (photo.isPrimary && _existingPhotos.isNotEmpty) {
+          _existingPhotos[0] = ExistingPhotoItem(
+            id: _existingPhotos[0].id,
+            storagePath: _existingPhotos[0].storagePath,
+            isPrimary: true,
+            sortOrder: _existingPhotos[0].sortOrder,
+          );
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to delete photo: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleSetExistingPrimary(String photoId) async {
+    final centerId = _savedCenterId ?? widget.initialCenter?.id;
+    if (centerId == null) return;
+    try {
+      await ref.read(centersServiceProvider).setCenterPrimaryPhoto(
+            photoId: photoId,
+            centerId: centerId,
+          );
+      setState(() {
+        _existingPhotos = _existingPhotos.map((p) {
+          return ExistingPhotoItem(
+            id: p.id,
+            storagePath: p.storagePath,
+            isPrimary: p.id == photoId,
+            sortOrder: p.sortOrder,
+          );
+        }).toList();
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to set primary photo: $e')),
+        );
+      }
+    }
   }
 
   @override
@@ -132,32 +218,156 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
 
     try {
       final centersService = ref.read(centersServiceProvider);
+      final CenterModel savedCenter;
 
       if (_isEditing) {
-        await centersService.updateCenter(centerToSave);
+        savedCenter = await centersService.updateCenter(centerToSave);
       } else {
-        await centersService.createCenter(centerToSave);
+        savedCenter = await centersService.createCenter(centerToSave);
       }
+
+      _savedCenterId = savedCenter.id;
 
       // Refresh centers list across all active filter variants
       ref.invalidate(centersListProvider);
+      ref.invalidate(centerPhotosProvider(savedCenter.id));
 
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_isEditing ? 'Center details updated successfully.' : 'New Dhyana Kendra registered!'),
-          backgroundColor: AppColors.saffronPrimary,
-        ),
-      );
-
-      context.go(RoutePaths.centers);
+      if (_pendingPhotos.isNotEmpty) {
+        await _uploadPendingPhotos(savedCenter.id);
+      } else {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(_isEditing ? 'Center details updated successfully.' : 'New Dhyana Kendra registered!'),
+            backgroundColor: AppColors.saffronPrimary,
+          ),
+        );
+        context.go(RoutePaths.centers);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _errorMessage = e.toString().replaceAll('Exception: ', '').replaceAll('DatabaseFailure: ', '');
         _isSaving = false;
       });
+    }
+  }
+
+  Future<void> _uploadPendingPhotos(String centerId) async {
+    final storageService = ref.read(storageServiceProvider);
+    final centersService = ref.read(centersServiceProvider);
+
+    bool hasAnyFailure = false;
+
+    for (var i = 0; i < _pendingPhotos.length; i++) {
+      final item = _pendingPhotos[i];
+      if (item.uploadState == PhotoUploadState.success) continue;
+
+      setState(() {
+        item.uploadState = PhotoUploadState.uploading;
+        item.error = null;
+      });
+
+      try {
+        final storagePath = await storageService.uploadCenterPhoto(
+          centerId: centerId,
+          imageBytes: item.bytes,
+          extension: item.extension,
+        );
+
+        await centersService.addCenterPhoto(
+          centerId: centerId,
+          storagePath: storagePath,
+          isPrimary: item.isPrimary,
+          sortOrder: i,
+        );
+
+        setState(() {
+          item.uploadState = PhotoUploadState.success;
+          item.uploadedStoragePath = storagePath;
+        });
+      } catch (e) {
+        hasAnyFailure = true;
+        setState(() {
+          item.uploadState = PhotoUploadState.failed;
+          item.error = e.toString().replaceAll('Exception: ', '');
+        });
+      }
+    }
+
+    ref.invalidate(centersListProvider);
+    ref.invalidate(centerPhotosProvider(centerId));
+
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    if (hasAnyFailure) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Kendra saved, but some photos failed to upload. Tap "Retry" on failed photos.'),
+          backgroundColor: AppColors.alertWarning,
+          duration: Duration(seconds: 4),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_isEditing ? 'Center and photos updated successfully!' : 'New Kendra registered with photos!'),
+          backgroundColor: AppColors.saffronPrimary,
+        ),
+      );
+      context.go(RoutePaths.centers);
+    }
+  }
+
+  Future<void> _retryUploadPhoto(PendingPhotoItem item) async {
+    final centerId = _savedCenterId ?? widget.initialCenter?.id;
+    if (centerId == null) return;
+
+    final storageService = ref.read(storageServiceProvider);
+    final centersService = ref.read(centersServiceProvider);
+
+    setState(() {
+      item.uploadState = PhotoUploadState.uploading;
+      item.error = null;
+    });
+
+    try {
+      final storagePath = await storageService.uploadCenterPhoto(
+        centerId: centerId,
+        imageBytes: item.bytes,
+        extension: item.extension,
+      );
+
+      await centersService.addCenterPhoto(
+        centerId: centerId,
+        storagePath: storagePath,
+        isPrimary: item.isPrimary,
+      );
+
+      setState(() {
+        item.uploadState = PhotoUploadState.success;
+        item.uploadedStoragePath = storagePath;
+      });
+
+      ref.invalidate(centerPhotosProvider(centerId));
+      ref.invalidate(centersListProvider);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo uploaded successfully!')),
+        );
+      }
+    } catch (e) {
+      setState(() {
+        item.uploadState = PhotoUploadState.failed;
+        item.error = e.toString().replaceAll('Exception: ', '');
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Retry failed: ${item.error}')),
+        );
+      }
     }
   }
 
@@ -486,6 +696,23 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
                 hintText: 'e.g. 30x30 ft pyramid, copper cap installed, sound system available...',
                 prefixIcon: Icon(Icons.notes_outlined),
               ),
+            ),
+            const SizedBox(height: 24),
+
+            // Section 4: Kendra Photos & Gallery
+            MultiPhotoPickerWidget(
+              maxPhotos: AppConstants.maxCenterPhotos,
+              bucket: AppConstants.centerPhotosBucket,
+              entityName: 'Kendra',
+              primaryLabel: 'Primary Photo',
+              existingPhotos: _existingPhotos,
+              pendingPhotos: _pendingPhotos,
+              onPendingPhotosChanged: (updated) {
+                setState(() => _pendingPhotos = updated);
+              },
+              onExistingPhotoDeleted: _handleDeleteExistingPhoto,
+              onSetExistingPrimary: _handleSetExistingPrimary,
+              onRetryUpload: _retryUploadPhoto,
             ),
             const SizedBox(height: 32),
 

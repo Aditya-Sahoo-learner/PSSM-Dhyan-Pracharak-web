@@ -34,6 +34,7 @@ import '../../../models/user_role.dart';
 import '../../../routing/route_paths.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/centers_service.dart';
+import '../../../services/storage_service.dart';
 import '../../../shared/widgets/app_scaffold.dart';
 import '../../../shared/widgets/empty_state_card.dart';
 
@@ -363,26 +364,24 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 0.8,
-      child: Padding(
-        padding: AppDimensions.cardPadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Top Header: Center Name, Type & Status
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.saffronContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.change_history, color: AppColors.saffronPrimary, size: 24),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          context.push(RoutePaths.centerDetail, extra: center);
+        },
+        child: Padding(
+          padding: AppDimensions.cardPadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Top Header: Center Name, Type & Status
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildCenterThumbnail(center),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
@@ -521,6 +520,70 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
             ],
           ],
         ),
+      ),
+    ),
+  );
+  }
+
+  Widget _buildCenterThumbnail(CenterModel center) {
+    final photos = ref.watch(centerPhotosProvider(center.id)).valueOrNull;
+    final primaryPhoto = photos?.where((p) => p.isPrimary).firstOrNull ?? photos?.firstOrNull;
+    final storagePath = primaryPhoto?.storagePath ?? center.photoUrl;
+
+    if (storagePath != null && storagePath.isNotEmpty) {
+      final demoBytes = StorageService.getCachedDemoBytes(storagePath);
+      if (demoBytes != null) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.memory(demoBytes, width: 48, height: 48, fit: BoxFit.cover),
+        );
+      }
+      final signedUrlAsync = ref.watch(signedCenterPhotoUrlProvider(storagePath));
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: signedUrlAsync.when(
+            data: (url) {
+              if (url != null && url.isNotEmpty) {
+                return Image.network(
+                  url,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => _buildFallbackThumbnail(),
+                );
+              }
+              return _buildFallbackThumbnail();
+            },
+            loading: () => Container(
+              color: AppColors.saffronContainer,
+              child: const Center(
+                child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.saffronPrimary),
+                ),
+              ),
+            ),
+            error: (_, __) => _buildFallbackThumbnail(),
+          ),
+        ),
+      );
+    }
+
+    return _buildFallbackThumbnail();
+  }
+
+  Widget _buildFallbackThumbnail() {
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: AppColors.saffronContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: const Center(
+        child: Icon(Icons.change_history, color: AppColors.saffronPrimary, size: 24),
       ),
     );
   }

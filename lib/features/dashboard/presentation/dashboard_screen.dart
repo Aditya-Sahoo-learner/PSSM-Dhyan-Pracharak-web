@@ -74,6 +74,7 @@ class DashboardScreen extends ConsumerWidget {
     return AppScaffold(
       // [CUSTOMIZE HERE] Top Bar Screen Title
       title: 'PSSM Odisha Dhyan Pracharak',
+      showBackButton: false,
       child: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(pracharStatsProvider);

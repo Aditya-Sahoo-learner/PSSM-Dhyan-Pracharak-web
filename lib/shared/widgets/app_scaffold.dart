@@ -45,13 +45,35 @@ class AppScaffold extends ConsumerWidget {
   /// Optional round button on bottom-right:
   final Widget? floatingActionButton;
 
+  /// Optional leading widget in the top app bar
+  final Widget? leading;
+
+  /// Whether to show a consistent back button (defaults to true on all screens except dashboard)
+  final bool? showBackButton;
+
+  /// Optional callback invoked when the back button is pressed
+  final VoidCallback? onBack;
+
   const AppScaffold({
     super.key,
     required this.child,
     this.title = AppConstants.appShortName,
     this.actions,
     this.floatingActionButton,
+    this.leading,
+    this.showBackButton,
+    this.onBack,
   });
+
+  bool _isDashboardLocation(BuildContext context) {
+    try {
+      if (GoRouter.maybeOf(context) == null) return false;
+      final path = GoRouterState.of(context).uri.path;
+      return path == RoutePaths.dashboard || path.isEmpty || path == '/';
+    } catch (_) {
+      return false;
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // DEVELOPER AREA - Change carefully!
@@ -101,11 +123,31 @@ class AppScaffold extends ConsumerWidget {
     final userProfileAsync = ref.watch(currentUserProfileProvider);
     final currentUser = userProfileAsync.valueOrNull;
 
+    final shouldShowBack = showBackButton ?? !_isDashboardLocation(context);
+    Widget? effectiveLeading = leading;
+    if (effectiveLeading == null && shouldShowBack) {
+      effectiveLeading = IconButton(
+        key: const Key('app_scaffold_back_button'),
+        icon: const Icon(Icons.arrow_back),
+        tooltip: 'Back (ଫେରନ୍ତୁ)',
+        onPressed: () {
+          if (onBack != null) {
+            onBack!();
+          } else if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go(RoutePaths.dashboard);
+          }
+        },
+      );
+    }
+
     return Scaffold(
       // -----------------------------------------------------------------------
       // [CUSTOMIZE HERE] Top App Bar (Header)
       // -----------------------------------------------------------------------
       appBar: AppBar(
+        leading: effectiveLeading,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

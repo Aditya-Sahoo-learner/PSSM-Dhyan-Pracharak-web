@@ -38,6 +38,7 @@ import '../../../models/user_role.dart';
 import '../../../routing/route_paths.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/events_service.dart';
+import '../../../services/storage_service.dart';
 import '../../../shared/widgets/app_scaffold.dart';
 import '../../../shared/widgets/empty_state_card.dart';
 
@@ -339,89 +340,115 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: Colors.grey.shade200),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(14.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Top Row: Type Tag & Status Badge
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                // Event Type Chip
-                Flexible(
-                  child: Container(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          context.push(RoutePaths.eventDetail, extra: event);
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Top Row: Type Tag & Status Badge
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // Event Type Chip
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.saffronContainer.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppColors.saffronPrimary.withValues(alpha: 0.3)),
+                      ),
+                      child: Text(
+                        event.eventType,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.saffronDark),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+
+                  // Status Badge
+                  Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: AppColors.saffronContainer.withValues(alpha: 0.5),
+                      color: statusColor.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: AppColors.saffronPrimary.withValues(alpha: 0.3)),
                     ),
-                    child: Text(
-                      event.eventType,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.saffronDark),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          event.isCompleted ? Icons.check_circle : (event.isCancelled ? Icons.cancel : Icons.schedule),
+                          size: 12,
+                          color: statusColor,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          AppConstants.eventStatusLabel(event.status),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor),
+                        ),
+                      ],
                     ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-
-                // Status Badge
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        event.isCompleted ? Icons.check_circle : (event.isCancelled ? Icons.cancel : Icons.schedule),
-                        size: 12,
-                        color: statusColor,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        AppConstants.eventStatusLabel(event.status),
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            // Event Title
-            Text(
-              event.title,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-            ),
-            const SizedBox(height: 8),
-
-            // Date & Time Row
-            Row(
-              children: [
-                const Icon(Icons.calendar_today, size: 14, color: AppColors.saffronPrimary),
-                const SizedBox(width: 6),
-                Text(
-                  DateFormat('dd MMM yyyy (EEEE)').format(event.eventDate),
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-                ),
-                if (event.startTime != null) ...[
-                  const Text(' • ', style: TextStyle(color: AppColors.textSecondary)),
-                  const Icon(Icons.access_time, size: 14, color: AppColors.textSecondary),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${event.startTime}${event.endTime != null ? ' - ${event.endTime}' : ''}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   ),
                 ],
-              ],
-            ),
-            const SizedBox(height: 6),
+              ),
+              const SizedBox(height: 10),
+
+              // Banner / Thumbnail + Title Row
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildEventThumbnail(event),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          event.title,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                        ),
+                        const SizedBox(height: 6),
+                        // Date & Time Row
+                        Row(
+                          children: [
+                            const Icon(Icons.calendar_today, size: 14, color: AppColors.saffronPrimary),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                DateFormat('dd MMM yyyy (EEEE)').format(event.eventDate),
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (event.startTime != null) ...[
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const Icon(Icons.access_time, size: 14, color: AppColors.textSecondary),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${event.startTime}${event.endTime != null ? ' - ${event.endTime}' : ''}',
+                                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+
+              // Venue & District Row
 
             // Venue & District Row
             Row(
@@ -489,6 +516,69 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
             ),
           ],
         ),
+      ),
+    ),
+  );
+  }
+
+  Widget _buildEventThumbnail(EventModel event) {
+    final photos = ref.watch(eventPhotosProvider(event.id)).valueOrNull;
+    final primaryPhoto = photos?.where((p) => p.isPrimary).firstOrNull ?? photos?.firstOrNull;
+    final storagePath = primaryPhoto?.storagePath;
+
+    if (storagePath != null && storagePath.isNotEmpty) {
+      final demoBytes = StorageService.getCachedDemoBytes(storagePath);
+      if (demoBytes != null) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.memory(demoBytes, width: 48, height: 48, fit: BoxFit.cover),
+        );
+      }
+      final signedUrlAsync = ref.watch(signedEventPhotoUrlProvider(storagePath));
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: signedUrlAsync.when(
+            data: (url) {
+              if (url != null && url.isNotEmpty) {
+                return Image.network(
+                  url,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => _buildEventFallbackThumbnail(),
+                );
+              }
+              return _buildEventFallbackThumbnail();
+            },
+            loading: () => Container(
+              color: AppColors.saffronContainer,
+              child: const Center(
+                child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.saffronPrimary),
+                ),
+              ),
+            ),
+            error: (_, __) => _buildEventFallbackThumbnail(),
+          ),
+        ),
+      );
+    }
+    return _buildEventFallbackThumbnail();
+  }
+
+  Widget _buildEventFallbackThumbnail() {
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: AppColors.saffronContainer.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: const Center(
+        child: Icon(Icons.event_note, color: AppColors.saffronDark, size: 24),
       ),
     );
   }

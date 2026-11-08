@@ -20,10 +20,13 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/constants/app_constants.dart';
 import '../core/errors/failure.dart';
 import '../core/utils/app_logger.dart';
 import '../models/event_model.dart';
+import '../models/event_photo_model.dart';
 import 'auth_service.dart';
+import 'storage_service.dart';
 import 'supabase_service.dart';
 
 /// In-memory demo events notifier for interactive Demo Mode testing
@@ -51,6 +54,13 @@ final demoEventsProvider = StateNotifierProvider<DemoEventsNotifier, List<EventM
 final eventsServiceProvider = Provider<EventsService>((ref) {
   final client = ref.watch(supabaseClientProvider);
   return EventsService(client, ref);
+});
+
+/// Provider that fetches photos for a given event ID:
+final eventPhotosProvider = FutureProvider.family<List<EventPhotoModel>, String>((ref, eventId) async {
+  if (eventId.trim().isEmpty) return [];
+  final service = ref.read(eventsServiceProvider);
+  return service.fetchEventPhotos(eventId);
 });
 
 /// Filter parameters for querying events
@@ -84,7 +94,7 @@ class EventsFilter {
 /// Provider that fetches events matching active filters:
 final eventsListProvider = FutureProvider.family<List<EventModel>, EventsFilter>((ref, filter) async {
   ref.watch(demoEventsProvider);
-  final service = ref.watch(eventsServiceProvider);
+  final service = ref.read(eventsServiceProvider);
   return service.fetchEvents(filter: filter);
 });
 
@@ -265,6 +275,201 @@ class EventsService {
     } catch (e, stack) {
       AppLogger.error('Unexpected error updating event', e, stack, 'EventsService');
       throw const DatabaseFailure('Failed to update event. Please try again.');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. EVENT PHOTOS MANAGEMENT (Pre-Pilot Part C)
+  // ---------------------------------------------------------------------------
+  static final Map<String, List<EventPhotoModel>> _demoEventPhotos = {};
+
+  static void clearDemoEventPhotos() => _demoEventPhotos.clear();
+
+  /// Fetches all photos associated with an event
+  Future<List<EventPhotoModel>> fetchEventPhotos(String eventId) async {
+    if (eventId.trim().isEmpty) return [];
+
+    if (_isDemoMode || _client == null) {
+      return List.from(_demoEventPhotos[eventId] ?? []);
+    }
+
+    try {
+      final response = await _client
+          .from('event_photos')
+          .select()
+          .eq('event_id', eventId)
+          .order('is_primary', ascending: false)
+          .order('sort_order', ascending: true)
+          .order('created_at', ascending: true);
+
+      final List<dynamic> data = response as List<dynamic>;
+      return data.map((json) => EventPhotoModel.fromMap(json as Map<String, dynamic>)).toList();
+    } on PostgrestException catch (e) {
+      AppLogger.error('Error fetching event photos', e, null, 'EventsService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e) {
+      AppLogger.error('Unexpected error fetching event photos', e, null, 'EventsService');
+      return [];
+    }
+  }
+
+  /// Adds a photo to an event via secure RPC
+  Future<EventPhotoModel> addEventPhoto({
+    required String eventId,
+    required String storagePath,
+    bool isPrimary = false,
+    int sortOrder = 0,
+  }) async {
+    if (eventId.trim().isEmpty || storagePath.trim().isEmpty) {
+      throw const DatabaseFailure('Event ID and storage path are required.');
+    }
+
+    // Demo Mode
+    if (_isDemoMode || _client == null) {
+      final list = _demoEventPhotos[eventId] ?? [];
+      if (list.length >= AppConstants.maxEventPhotos) {
+        throw const DatabaseFailure(
+          'Photo limit exceeded: An event can have at most 9 photos (1 banner + 8 additional).',
+        );
+      }
+
+      final shouldBePrimary = isPrimary || list.isEmpty;
+      if (shouldBePrimary) {
+        for (var i = 0; i < list.length; i++) {
+          list[i] = list[i].copyWith(isPrimary: false);
+        }
+      }
+
+      final newPhoto = EventPhotoModel(
+        id: 'demo-photo-${DateTime.now().millisecondsSinceEpoch}-${list.length}',
+        eventId: eventId,
+        storagePath: storagePath,
+        isPrimary: shouldBePrimary,
+        sortOrder: sortOrder == 0 ? list.length : sortOrder,
+        createdAt: DateTime.now(),
+      );
+
+      list.add(newPhoto);
+      _demoEventPhotos[eventId] = list;
+      _ref.invalidate(eventPhotosProvider(eventId));
+      _ref.invalidate(eventsListProvider);
+      return newPhoto;
+    }
+
+    // Live Supabase via secure RPC
+    try {
+      final response = await _client.rpc<dynamic>('add_event_photo', params: {
+        'p_event_id': eventId,
+        'p_storage_path': storagePath,
+        'p_is_primary': isPrimary,
+        'p_sort_order': sortOrder,
+      });
+
+      final map = response as Map<String, dynamic>;
+      final photoId = map['photo_id'] as String? ?? '';
+      final newPhoto = EventPhotoModel(
+        id: photoId,
+        eventId: eventId,
+        storagePath: storagePath,
+        isPrimary: map['is_primary'] as bool? ?? isPrimary,
+        sortOrder: sortOrder,
+        createdAt: DateTime.now(),
+      );
+
+      _ref.invalidate(eventPhotosProvider(eventId));
+      _ref.invalidate(eventsListProvider);
+      return newPhoto;
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgreSQL error adding event photo', e, null, 'EventsService');
+      throw DatabaseFailure(
+        e.code == '42501'
+            ? 'Access denied by Row Level Security: You do not have permission to add photos for this event.'
+            : e.message,
+        code: e.code,
+      );
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error adding event photo', e, stack, 'EventsService');
+      throw DatabaseFailure(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Deletes an event photo via secure RPC and removes it from storage
+  Future<void> deleteEventPhoto({
+    required String photoId,
+    required String eventId,
+    String? storagePath,
+  }) async {
+    if (photoId.trim().isEmpty) return;
+
+    if (_isDemoMode || _client == null) {
+      final list = _demoEventPhotos[eventId] ?? [];
+      final idx = list.indexWhere((p) => p.id == photoId);
+      if (idx != -1) {
+        final removed = list.removeAt(idx);
+        if (removed.isPrimary && list.isNotEmpty) {
+          list[0] = list[0].copyWith(isPrimary: true);
+        }
+      }
+      _demoEventPhotos[eventId] = list;
+      if (storagePath != null) {
+        await _ref.read(storageServiceProvider).deleteEventPhotoFromStorage(storagePath);
+      }
+      _ref.invalidate(eventPhotosProvider(eventId));
+      _ref.invalidate(eventsListProvider);
+      return;
+    }
+
+    try {
+      await _client.rpc<dynamic>('delete_event_photo', params: {
+        'p_photo_id': photoId,
+      });
+
+      if (storagePath != null && storagePath.isNotEmpty) {
+        await _ref.read(storageServiceProvider).deleteEventPhotoFromStorage(storagePath);
+      }
+
+      _ref.invalidate(eventPhotosProvider(eventId));
+      _ref.invalidate(eventsListProvider);
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgreSQL error deleting event photo', e, null, 'EventsService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error deleting event photo', e, stack, 'EventsService');
+      throw const DatabaseFailure('Failed to remove photo.');
+    }
+  }
+
+  /// Sets a photo as the primary banner for an event via secure RPC
+  Future<void> setEventPrimaryPhoto({
+    required String photoId,
+    required String eventId,
+  }) async {
+    if (photoId.trim().isEmpty) return;
+
+    if (_isDemoMode || _client == null) {
+      final list = _demoEventPhotos[eventId] ?? [];
+      for (var i = 0; i < list.length; i++) {
+        list[i] = list[i].copyWith(isPrimary: list[i].id == photoId);
+      }
+      _demoEventPhotos[eventId] = list;
+      _ref.invalidate(eventPhotosProvider(eventId));
+      _ref.invalidate(eventsListProvider);
+      return;
+    }
+
+    try {
+      await _client.rpc<dynamic>('set_event_primary_photo', params: {
+        'p_photo_id': photoId,
+      });
+
+      _ref.invalidate(eventPhotosProvider(eventId));
+      _ref.invalidate(eventsListProvider);
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgreSQL error setting primary photo', e, null, 'EventsService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error setting primary photo', e, stack, 'EventsService');
+      throw const DatabaseFailure('Failed to update primary photo.');
     }
   }
 }

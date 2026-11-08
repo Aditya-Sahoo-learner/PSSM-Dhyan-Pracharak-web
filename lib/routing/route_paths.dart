@@ -20,12 +20,14 @@ abstract class RoutePaths {
   static const String login = '/login'; // Phone OTP & Email login screen
   static const String dashboard = '/'; // Main coordinator dashboard (homepage)
   static const String centers = '/centers'; // Dhyana Kendras directory
+  static const String centerDetail = '/centers/detail'; // Kendra detail and photo gallery
   static const String addCenter = '/centers/new'; // Register a new Dhyana Kendra
   static const String editCenter = '/centers/edit'; // Edit an existing Kendra
   static const String prachar = '/prachar'; // Meditation prachar & activity reports
   static const String addPrachar = '/prachar/new'; // Submit a new field activity report
   static const String editPrachar = '/prachar/edit'; // Edit a draft or returned report
   static const String events = '/events'; // Events, workshops, and retreats
+  static const String eventDetail = '/events/detail'; // Event detail and photo gallery
   static const String addEvent = '/events/new'; // Schedule a new meditation event
   static const String editEvent = '/events/edit'; // Edit an existing event
   static const String people = '/people'; // Directory of Masters and Volunteers

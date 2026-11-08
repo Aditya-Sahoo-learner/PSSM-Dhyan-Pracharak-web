@@ -60,9 +60,15 @@ SET role = 'state_admin', status = 'pending';
 
 ### Logging In:
 1. Open the app in your browser: `https://your-domain.pages.dev/login`.
-2. Enter `admin1@pssm-odisha.org` and click **Send Magic Sign-In Link**.
-3. Check your email inbox and tap the secure link.
-4. The database automatically matches the pending invitation, creates your profile, assigns your permanent Member ID (`PSSM-OD-000001`), and opens the State Admin Dashboard!
+2. **Email & Password Login (Primary):**
+   - If the admin was created in Supabase Auth with a password (or self-registered with that email): enter the email and password, then tap **Sign In**.
+   - Tap the eye icon to verify or hide your password.
+3. **Magic Link Login (Secondary):**
+   - Alternatively, tap **Send magic link instead**, enter `admin1@pssm-odisha.org`, and tap **Send Magic Sign-In Link**.
+   - Check your inbox and tap the secure link.
+4. **Forgot Password:**
+   - If you ever forget your password, tap **Forgot password?** on the sign-in screen to receive a secure password reset link via email.
+5. The database automatically matches the pending invitation, creates your profile, assigns your permanent Member ID (`PSSM-OD-000001`), and opens the State Admin Dashboard!
 
 ---
 
@@ -79,7 +85,7 @@ Once logged in as State Admin:
    - **Assigned District:** Select e.g. `Cuttack`
 4. Tap **Send Invitation**.
 5. The system records the invitation and an audit log entry.
-6. The coordinator can now log in via magic link using that email and will instantly receive access to the Cuttack district.
+6. The coordinator can now log in using that email address—either by registering with an email & password, signing in with an existing password, or using the magic link option—and will instantly receive access to the Cuttack district.
 
 ---
 

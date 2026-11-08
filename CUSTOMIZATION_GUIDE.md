@@ -755,7 +755,82 @@ Sign in to the web or mobile app to verify each capability:
 
 ---
 
-## 19. Complete Chronological Database Migration Sequence
+## 19. Pre-Pilot Part C: Center & Event Multi-Photo System and Back Navigation
+
+In **Pre-Pilot Part C**, the platform was upgraded with multi-photo gallery management for Kendras (Centers) and Meditation Camps/Events, along with universal back navigation:
+
+### A. Core Architectural Components
+1. **Extended Storage & Media Pipeline (`StorageService`)**:
+   - Private Supabase Storage buckets: `center-photos` and `event-photos` (`public = false`, 5 MB raw limit, JPEG/PNG/WebP).
+   - Byte-level magic number validation preventing renamed executable uploads.
+   - Off-thread compression (`compute()`): automatically downsizes images to max 1280px, encodes to ~80 quality JPEG, and strips sensitive EXIF/GPS location metadata.
+   - Time-limited signed URLs (1 hour / 3600 seconds) for all private media viewing.
+2. **Multi-Photo Picker Component (`MultiPhotoPickerWidget`)**:
+   - Reusable widget for adding, inspecting, and managing up to 6 center photos and up to 9 event photos.
+   - Supports camera and gallery selection, image previews, primary/banner badge indicators, and per-photo removal.
+   - Shows live upload progress and individual error badges with 1-click retry.
+   - Two-phase form flow: the center or event database record is saved first to generate its record ID; photos are then uploaded against that ID. If any photo upload fails, the record is safely preserved and the user can retry uploading the failed images.
+3. **Photo Gallery & Full-Screen Viewer (`PhotoGalleryWidget`)**:
+   - Embedded on Center Detail (`/centers/detail`) and Event Detail (`/events/detail`) screens.
+   - Displays a photo carousel/grid with primary thumbnail, photo count counter, and tap-to-open full-screen modal with pinch-to-zoom (`InteractiveViewer`).
+   - Clean empty states, loading indicators, and offline fallback notice.
+4. **Universal Back Navigation Engine (`AppScaffold`)**:
+   - Every screen across the app except the main Dashboard (`/`) automatically renders a standardized back arrow button in the `AppBar`.
+   - On tap, it pops the navigation history (`context.pop()`) or cleanly redirects to the Dashboard (`context.go('/')`) if accessed via a direct link or refreshed page.
+   - The main Dashboard retains its full-sized menu drawer icon and shows no back button.
+
+---
+
+### B. Storage Architecture, Limits & Path Integrity
+
+| Entity | Storage Bucket | Allowed File Types | Path Format | Maximum Photos Allowed | Primary Designation |
+|---|---|---|---|:---:|---|
+| **Centers (Kendras)** | `center-photos` | JPEG, PNG, WebP (max 5 MB) | `{center_id}/{uuid}.{ext}` | **6** (1 primary + 5 additional) | `is_primary = true` |
+| **Events (Camps)** | `event-photos` | JPEG, PNG, WebP (max 5 MB) | `{event_id}/{uuid}.{ext}` | **9** (1 banner + 8 additional) | `is_primary = true` (Banner) |
+| **User Profiles** | `profile-photos` | JPEG, PNG, WebP (max 5 MB) | `{user_id}/avatar.{ext}` | **1** | Avatar |
+| **Prachar Reports** | `prachar-photos` | JPEG, PNG, WebP (max 5 MB) | `{report_id}/{uuid}.{ext}` | **3** | Report evidence |
+
+> [!IMPORTANT]
+> **Database-Level Limit Enforcement**:
+> In addition to UI counter checks, photo limits are strictly enforced inside PostgreSQL via database triggers `check_center_photo_limit()` and `check_event_photo_limit()`. Any rogue script or API injection attempting to insert a 7th photo for a center or a 10th photo for an event is immediately rejected with an SQL exception.
+
+---
+
+### C. Multi-Photo Security & Permission Matrix
+
+| Operation | Requester Role | Target Entity | Allowed? | Enforced By |
+|---|---|---|:---:|---|
+| **Center Photo Write (Add/Delete/Set Primary)** | State Admin | Any Kendra statewide | ✅ Yes | Secure RPCs (`add_center_photo`, `delete_center_photo`, `set_center_primary_photo`) & Storage RLS |
+| **Center Photo Write** | District Coordinator | Kendra in assigned district | ✅ Yes | Secure RPCs & Storage RLS |
+| **Center Photo Write** | District Coordinator | Kendra in another district | ❌ Blocked (403) | Database RPC Role Check & Storage RLS |
+| **Center Photo Write** | Center In-charge | Assigned Kendra | ✅ Yes | Secure RPCs & Storage RLS |
+| **Center Photo Write** | Center In-charge | Another Kendra | ❌ Blocked (403) | Database RPC Role Check & Storage RLS |
+| **Center Photo Write** | Volunteer / Master | Any Kendra | ❌ Blocked (403) | Database RPC Role Check & Storage RLS |
+| **Center Photo Read** | Authenticated User | Active Kendra (or own draft/unapproved) | ✅ Yes | Storage RLS (`can_view_center`) & Signed URLs |
+| **Center Photo Read** | Unauthenticated / Public | Any Kendra | ❌ Blocked (403) | Storage RLS (Private Bucket) |
+| **Event Photo Write (Add/Delete/Set Banner)** | State Admin | Any Event statewide | ✅ Yes | Secure RPCs (`add_event_photo`, `delete_event_photo`, `set_event_primary_photo`) & Storage RLS |
+| **Event Photo Write** | District Coordinator | Event in assigned district | ✅ Yes | Secure RPCs & Storage RLS |
+| **Event Photo Write** | District Coordinator | Event in another district | ❌ Blocked (403) | Database RPC Role Check & Storage RLS |
+| **Event Photo Write** | Event Creator / Center In-charge | Associated Event | ✅ Yes | Secure RPCs & Storage RLS |
+| **Event Photo Write** | Volunteer / Master | Another's Event | ❌ Blocked (403) | Database RPC Role Check & Storage RLS |
+| **Event Photo Read** | Authenticated User | Published Event (or own draft) | ✅ Yes | Storage RLS (`can_view_event`) & Signed URLs |
+| **Event Photo Read** | Unauthenticated / Public | Any Event | ❌ Blocked (403) | Storage RLS (Private Bucket) |
+
+---
+
+### D. Applying the Part C Migration
+1. Open the [Supabase Dashboard](https://supabase.com/dashboard) -> **SQL Editor**.
+2. Run `supabase/migrations/20261108070000_pre_pilot_part_c.sql`.
+   - Creates private storage buckets `center-photos` and `event-photos`.
+   - Creates tables `public.center_photos` and `public.event_photos` with foreign keys and cascade rules.
+   - Installs limit triggers (`check_center_photo_limit`, `check_event_photo_limit`).
+   - Installs role helper functions (`can_view_center`, `can_edit_center`, `can_view_event`, `can_edit_event`).
+   - Installs hardened storage RLS policies for uploads, updates, deletes, and signed URL generation.
+   - Installs atomic RPC functions for adding photos, deleting photos, and toggling primary/banner photos.
+
+---
+
+## 20. Complete Chronological Database Migration Sequence
 
 All database migrations must be applied in exact timestamped order on a new Supabase project:
 
@@ -769,6 +844,7 @@ All database migrations must be applied in exact timestamped order on a new Supa
 | **6** | `supabase/migrations/20261107040000_phase8_materials_and_distribution.sql` | Materials, inventory stock, requests, and transactions audit trail with inventory reduction guard. |
 | **7** | `supabase/migrations/20261107050000_pre_pilot_part_a.sql` | App rebranding, immutable Member ID sequence (`PSSM-OD-XXXXXX`), profile enhancements (address, bio, language, photo_path column). |
 | **8** | `supabase/migrations/20261107060000_pre_pilot_part_b.sql` | Private `profile-photos` storage bucket, storage RLS policies, `update_my_profile_photo` RPC, and avatar update security. |
+| **9** | `supabase/migrations/20261108070000_pre_pilot_part_c.sql` | Private `center-photos` & `event-photos` buckets, `center_photos` & `event_photos` tables, limit triggers (max 6 / max 9), secure RPCs, and storage RLS. |
 
 > [!NOTE]
 > For a fresh database setup, you can either run each migration in the numbered order above, or execute `supabase/schema.sql`, which contains the consolidated current production schema.

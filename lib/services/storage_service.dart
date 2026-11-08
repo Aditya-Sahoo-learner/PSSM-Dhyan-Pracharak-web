@@ -28,6 +28,7 @@
 // - Signed URL generation duration and security guards.
 // ==============================================================================
 
+import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
@@ -39,6 +40,16 @@ import '../core/utils/app_logger.dart';
 import 'auth_service.dart';
 import 'people_service.dart';
 import 'supabase_service.dart';
+
+/// Generates a standard RFC4122 v4 UUID string without external dependencies:
+String generateUuidV4() {
+  final random = Random.secure();
+  final values = List<int>.generate(16, (i) => random.nextInt(256));
+  values[6] = (values[6] & 0x0f) | 0x40; // RFC4122 v4
+  values[8] = (values[8] & 0x3f) | 0x80; // variant
+  final hex = values.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
 
 /// Checks file byte headers to verify genuine JPEG, PNG, or WebP format:
 bool isSupportedImageBytes(Uint8List bytes) {
@@ -126,6 +137,20 @@ final signedProfilePhotoUrlProvider = FutureProvider.family<String?, String>((re
   if (storagePath.trim().isEmpty) return null;
   final storageService = ref.watch(storageServiceProvider);
   return storageService.getSignedProfilePhotoUrl(storagePath);
+});
+
+/// Family FutureProvider to generate and cache time-limited signed URLs for center photos:
+final signedCenterPhotoUrlProvider = FutureProvider.family<String?, String>((ref, storagePath) async {
+  if (storagePath.trim().isEmpty) return null;
+  final storageService = ref.read(storageServiceProvider);
+  return storageService.getSignedCenterPhotoUrl(storagePath);
+});
+
+/// Family FutureProvider to generate and cache time-limited signed URLs for event photos:
+final signedEventPhotoUrlProvider = FutureProvider.family<String?, String>((ref, storagePath) async {
+  if (storagePath.trim().isEmpty) return null;
+  final storageService = ref.read(storageServiceProvider);
+  return storageService.getSignedEventPhotoUrl(storagePath);
 });
 
 class StorageService {
@@ -480,6 +505,176 @@ class StorageService {
       AppLogger.error('StorageException deleting $storagePath', e, null, 'StorageService');
     } catch (e, stack) {
       AppLogger.error('Error deleting photo $storagePath', e, stack, 'StorageService');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 9. UPLOAD & SIGNED URL FOR CENTER PHOTOS (Pre-Pilot Part C)
+  // ---------------------------------------------------------------------------
+  /// Uploads a center photo to private `center-photos` bucket under `{center_id}/{uuid}.{ext}`:
+  Future<String> uploadCenterPhoto({
+    required String centerId,
+    required Uint8List imageBytes,
+    required String extension,
+  }) async {
+    if (centerId.trim().isEmpty) {
+      throw const DatabaseFailure('Center ID is required to upload center photos.');
+    }
+
+    final ext = (extension == 'png' || extension == 'webp') ? extension : 'jpg';
+    final uuid = generateUuidV4();
+    final storagePath = '$centerId/$uuid.$ext';
+    final mimeType = ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
+
+    if (_isDemoMode || _client == null) {
+      AppLogger.info('Demo Mode: Simulating center photo upload: $storagePath', 'StorageService');
+      _demoImageCache[storagePath] = imageBytes;
+      return storagePath;
+    }
+
+    try {
+      AppLogger.info('Uploading center photo to private bucket: $storagePath', 'StorageService');
+      await _client.storage.from(AppConstants.centerPhotosBucket).uploadBinary(
+            storagePath,
+            imageBytes,
+            fileOptions: FileOptions(
+              contentType: mimeType,
+              upsert: true,
+            ),
+          );
+      return storagePath;
+    } on StorageException catch (e) {
+      AppLogger.error('StorageException uploading center photo', e, null, 'StorageService');
+      throw DatabaseFailure(
+        e.statusCode == '403'
+            ? 'Storage access denied: You do not have permission to upload photos for this center.'
+            : (e.message.isNotEmpty ? e.message : 'Center photo upload failed.'),
+        code: e.statusCode,
+      );
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error uploading center photo', e, stack, 'StorageService');
+      throw const DatabaseFailure('Failed to upload center photo. Please try again.');
+    }
+  }
+
+  /// Generates a temporary signed URL for viewing a center photo:
+  Future<String?> getSignedCenterPhotoUrl(
+    String storagePath, {
+    int expiresInSeconds = AppConstants.photoSignedUrlDurationSeconds,
+  }) async {
+    if (storagePath.trim().isEmpty) return null;
+    if (storagePath.startsWith('http://') || storagePath.startsWith('https://')) {
+      return storagePath;
+    }
+    if (_isDemoMode || _client == null) {
+      return null;
+    }
+    try {
+      return await _client.storage
+          .from(AppConstants.centerPhotosBucket)
+          .createSignedUrl(storagePath, expiresInSeconds);
+    } catch (e) {
+      AppLogger.error('Error creating signed center photo URL for $storagePath', e, null, 'StorageService');
+      return null;
+    }
+  }
+
+  /// Deletes a center photo from the storage bucket:
+  Future<void> deleteCenterPhotoFromStorage(String storagePath) async {
+    if (storagePath.trim().isEmpty) return;
+    if (_isDemoMode || _client == null) {
+      _demoImageCache.remove(storagePath);
+      return;
+    }
+    try {
+      await _client.storage.from(AppConstants.centerPhotosBucket).remove([storagePath]);
+    } catch (e) {
+      AppLogger.error('Error deleting center photo $storagePath from storage', e, null, 'StorageService');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 10. UPLOAD & SIGNED URL FOR EVENT PHOTOS (Pre-Pilot Part C)
+  // ---------------------------------------------------------------------------
+  /// Uploads an event photo to private `event-photos` bucket under `{event_id}/{uuid}.{ext}`:
+  Future<String> uploadEventPhoto({
+    required String eventId,
+    required Uint8List imageBytes,
+    required String extension,
+  }) async {
+    if (eventId.trim().isEmpty) {
+      throw const DatabaseFailure('Event ID is required to upload event photos.');
+    }
+
+    final ext = (extension == 'png' || extension == 'webp') ? extension : 'jpg';
+    final uuid = generateUuidV4();
+    final storagePath = '$eventId/$uuid.$ext';
+    final mimeType = ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
+
+    if (_isDemoMode || _client == null) {
+      AppLogger.info('Demo Mode: Simulating event photo upload: $storagePath', 'StorageService');
+      _demoImageCache[storagePath] = imageBytes;
+      return storagePath;
+    }
+
+    try {
+      AppLogger.info('Uploading event photo to private bucket: $storagePath', 'StorageService');
+      await _client.storage.from(AppConstants.eventPhotosBucket).uploadBinary(
+            storagePath,
+            imageBytes,
+            fileOptions: FileOptions(
+              contentType: mimeType,
+              upsert: true,
+            ),
+          );
+      return storagePath;
+    } on StorageException catch (e) {
+      AppLogger.error('StorageException uploading event photo', e, null, 'StorageService');
+      throw DatabaseFailure(
+        e.statusCode == '403'
+            ? 'Storage access denied: You do not have permission to upload photos for this event.'
+            : (e.message.isNotEmpty ? e.message : 'Event photo upload failed.'),
+        code: e.statusCode,
+      );
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error uploading event photo', e, stack, 'StorageService');
+      throw const DatabaseFailure('Failed to upload event photo. Please try again.');
+    }
+  }
+
+  /// Generates a temporary signed URL for viewing an event photo:
+  Future<String?> getSignedEventPhotoUrl(
+    String storagePath, {
+    int expiresInSeconds = AppConstants.photoSignedUrlDurationSeconds,
+  }) async {
+    if (storagePath.trim().isEmpty) return null;
+    if (storagePath.startsWith('http://') || storagePath.startsWith('https://')) {
+      return storagePath;
+    }
+    if (_isDemoMode || _client == null) {
+      return null;
+    }
+    try {
+      return await _client.storage
+          .from(AppConstants.eventPhotosBucket)
+          .createSignedUrl(storagePath, expiresInSeconds);
+    } catch (e) {
+      AppLogger.error('Error creating signed event photo URL for $storagePath', e, null, 'StorageService');
+      return null;
+    }
+  }
+
+  /// Deletes an event photo from the storage bucket:
+  Future<void> deleteEventPhotoFromStorage(String storagePath) async {
+    if (storagePath.trim().isEmpty) return;
+    if (_isDemoMode || _client == null) {
+      _demoImageCache.remove(storagePath);
+      return;
+    }
+    try {
+      await _client.storage.from(AppConstants.eventPhotosBucket).remove([storagePath]);
+    } catch (e) {
+      AppLogger.error('Error deleting event photo $storagePath from storage', e, null, 'StorageService');
     }
   }
 }

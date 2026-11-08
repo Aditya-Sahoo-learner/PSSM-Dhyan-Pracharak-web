@@ -110,6 +110,12 @@ class _UnapprovedAccessScreenState extends ConsumerState<UnapprovedAccessScreen>
     return Scaffold(
       backgroundColor: AppColors.surfaceLight,
       appBar: AppBar(
+        leading: IconButton(
+          key: const Key('unapproved_back_button'),
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Sign Out / Return to Login (ଲଗ୍ ଇନ୍ କୁ ଫେରନ୍ତୁ)',
+          onPressed: _handleSignOut,
+        ),
         title: const Text('Access Pending (ପ୍ରବେଶ ଅନୁମୋଦନ)'),
         backgroundColor: AppColors.surfaceLight,
         elevation: 0,

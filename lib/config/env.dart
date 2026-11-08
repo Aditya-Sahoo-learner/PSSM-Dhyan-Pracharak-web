@@ -38,14 +38,26 @@ abstract class Env {
   static const String _defaultSupabaseUrl = 'https://placeholder.supabase.co';
   static const String _defaultSupabaseAnonKey = 'placeholder-anon-key';
 
-  /// Reads the `.env` file at app launch. If missing, runs safely with dart-defines or fallback.
+  /// Reads the `.env` asset file at app launch if available in non-release mode.
+  /// In release mode, skips dotenv loading entirely and relies on --dart-define.
+  /// Wrapped in a try/catch so the app starts smoothly without a bundled .env file.
   static Future<void> init() async {
+    // In release mode, skip .env asset loading completely to rely on --dart-define
+    if (kReleaseMode) {
+      AppLogger.info(
+        'Release mode active: skipping .env loading and relying on --dart-define.',
+        'Env',
+      );
+      return;
+    }
+
     try {
       await dotenv.load(fileName: '.env');
-      AppLogger.info('.env file loaded successfully', 'Env');
+      AppLogger.info('.env asset loaded successfully', 'Env');
     } catch (e) {
+      // It is completely expected and normal for .env to not be bundled as an asset
       AppLogger.info(
-        '.env file not loaded ($e). Checking compile-time environment flags.',
+        'Note: .env not loaded from bundle ($e). Relying on --dart-define or fallback configuration.',
         'Env',
       );
     }

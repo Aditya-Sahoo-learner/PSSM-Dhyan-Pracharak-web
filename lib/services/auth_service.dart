@@ -136,8 +136,142 @@ class AuthService {
   /// Current authenticated Supabase user (if signed in)
   User? get currentAuthUser => _client?.auth.currentUser;
 
-  /// Sends a passwordless Magic Sign-In Link to the coordinator's email address.
-  /// No passwords required. User clicks the link to be securely signed in.
+  /// Signs in using official email address and password (Primary sign-in method).
+  Future<void> signInWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanPassword = password.trim();
+
+    if (cleanEmail.isEmpty || !cleanEmail.contains('@') || !cleanEmail.contains('.')) {
+      throw const AuthFailure('Please enter a valid email address.');
+    }
+    if (cleanPassword.isEmpty) {
+      throw const AuthFailure('Please enter your password.');
+    }
+
+    if (!isLiveSupabaseAvailable) {
+      if (kReleaseMode) {
+        throw const AuthFailure('Live backend connection is not configured.');
+      }
+      AppLogger.info('Demo Mode active: Simulating password login for $cleanEmail', 'AuthService');
+      _ref.read(isDemoModeProvider.notifier).state = true;
+      return;
+    }
+
+    try {
+      AppLogger.info('Attempting password sign-in for $cleanEmail', 'AuthService');
+      await _client!.auth.signInWithPassword(
+        email: cleanEmail,
+        password: cleanPassword,
+      );
+
+      // Disable demo mode when using real Supabase
+      _ref.read(isDemoModeProvider.notifier).state = false;
+      _ref.invalidate(currentUserProfileProvider);
+    } on AuthException catch (e) {
+      AppLogger.error('Supabase AuthException during password login', e, null, 'AuthService');
+      final msg = e.message.toLowerCase();
+      if (msg.contains('invalid login credentials') || msg.contains('invalid grant')) {
+        throw const AuthFailure('Invalid email or password. Please check your credentials and try again.');
+      } else if (msg.contains('email not confirmed')) {
+        throw const AuthFailure('Please verify your email address before signing in.');
+      }
+      throw AuthFailure(e.message, code: e.statusCode);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error during password login', e, stack, 'AuthService');
+      throw const AuthFailure('Failed to sign in. Please check your internet connection and try again.');
+    }
+  }
+
+  /// Registers a new coordinator account with email and password.
+  /// Strict Security Rule: Even after signup, the account remains unapproved
+  /// until an active PSSM Odisha State Admin verifies and activates the user.
+  Future<AuthResponse?> signUpWithPassword({
+    required String email,
+    required String password,
+    String? fullName,
+  }) async {
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanPassword = password.trim();
+
+    if (cleanEmail.isEmpty || !cleanEmail.contains('@') || !cleanEmail.contains('.')) {
+      throw const AuthFailure('Please enter a valid email address.');
+    }
+    if (cleanPassword.length < 8) {
+      throw const AuthFailure('Password must be at least 8 characters long.');
+    }
+
+    if (!isLiveSupabaseAvailable) {
+      if (kReleaseMode) {
+        throw const AuthFailure('Live backend connection is not configured.');
+      }
+      AppLogger.info('Demo Mode active: Simulating signup for $cleanEmail', 'AuthService');
+      _ref.read(isDemoModeProvider.notifier).state = true;
+      return null;
+    }
+
+    try {
+      AppLogger.info('Registering new coordinator account for $cleanEmail', 'AuthService');
+      final response = await _client!.auth.signUp(
+        email: cleanEmail,
+        password: cleanPassword,
+        data: fullName != null && fullName.trim().isNotEmpty
+            ? {'full_name': fullName.trim()}
+            : null,
+      );
+
+      _ref.read(isDemoModeProvider.notifier).state = false;
+      _ref.invalidate(currentUserProfileProvider);
+      return response;
+    } on AuthException catch (e) {
+      AppLogger.error('Supabase AuthException during signup', e, null, 'AuthService');
+      final msg = e.message.toLowerCase();
+      if (msg.contains('already registered') || msg.contains('user already exists')) {
+        throw const AuthFailure('An account with this email already exists. Please sign in instead.');
+      } else if (msg.contains('weak password') || msg.contains('at least 6 characters') || msg.contains('at least 8 characters')) {
+        throw const AuthFailure('Please choose a stronger password (minimum 8 characters).');
+      }
+      throw AuthFailure(e.message, code: e.statusCode);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error during signup', e, stack, 'AuthService');
+      throw const AuthFailure('Failed to register account. Please check your connection and try again.');
+    }
+  }
+
+  /// Sends a password reset email using Supabase resetPasswordForEmail.
+  Future<void> sendPasswordResetEmail({required String email}) async {
+    final cleanEmail = email.trim().toLowerCase();
+
+    if (cleanEmail.isEmpty || !cleanEmail.contains('@') || !cleanEmail.contains('.')) {
+      throw const AuthFailure('Please enter a valid email address.');
+    }
+
+    if (!isLiveSupabaseAvailable) {
+      if (kReleaseMode) {
+        throw const AuthFailure('Live backend connection is not configured.');
+      }
+      AppLogger.info('Demo Mode active: Simulating password reset email to $cleanEmail', 'AuthService');
+      return;
+    }
+
+    try {
+      AppLogger.info('Sending password reset email to $cleanEmail', 'AuthService');
+      await _client!.auth.resetPasswordForEmail(
+        cleanEmail,
+        redirectTo: kIsWeb ? null : 'org.pssm.odisha.hub://reset-callback',
+      );
+    } on AuthException catch (e) {
+      AppLogger.error('Supabase AuthException during password reset', e, null, 'AuthService');
+      throw AuthFailure(e.message, code: e.statusCode);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error during password reset', e, stack, 'AuthService');
+      throw const AuthFailure('Failed to send password reset email. Please try again.');
+    }
+  }
+
+  /// Sends a passwordless Magic Sign-In Link to the coordinator's email address (Secondary sign-in method).
   Future<void> signInWithMagicLink({required String email}) async {
     final cleanEmail = email.trim().toLowerCase();
 

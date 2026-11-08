@@ -29,33 +29,46 @@ This checklist contains structured end-to-end testing scenarios for the Core Tea
 
 ---
 
-### Scenario 2: Unapproved User (New Sign-In Without Invitation)
-**Persona:** A volunteer or outsider who signs in with an email that is NOT yet registered in `coordinator_invitations`.
+### Scenario 2: Unapproved User & Self-Registration Access Gate
+**Persona:** A volunteer or outsider who registers or signs in with an email that is NOT yet registered in `coordinator_invitations`.
 
-- [ ] **Step 2.1: Sign In With Uninvited Email**
-  - **Action:** Enter an email address (e.g. `test-uninvited@gmail.com`) on the login screen and click "Send Magic Sign-In Link". Click the link in the email.
-  - **Expected Result:** Authentication succeeds, but the user is immediately routed to `/unapproved`.
-- [ ] **Step 2.2: Verify Unapproved Access Screen**
+- [ ] **Step 2.1: Self-Registration Password Check (Min 8 Characters)**
+  - **Action:** On the login screen, click "New coordinator? Create an account". Try registering with a short password (< 8 characters, e.g. "secret").
+  - **Expected Result:** Validation blocks registration with error: *"Password must be at least 8 characters long."*
+- [ ] **Step 2.2: Register With Uninvited Email & Password**
+  - **Action:** Enter full name, uninvited email address (e.g. `test-uninvited@gmail.com`), and an 8+ character password. Click "Create Account".
+  - **Expected Result:** Account is created, but the user is immediately routed to `/unapproved`.
+- [ ] **Step 2.3: Verify Unapproved Access Screen & Support Contacts**
   - **Action:** Observe the screen message.
   - **Expected Result:** Friendly message: *"Access not yet approved — contact a PSSM Odisha State Admin"*.
   - **Verify:** No role, district, or center is assigned (`is_active = false`, `member_id` is null).
-- [ ] **Step 2.3: URL Tampering Prevention**
+  - **Verify:** Configurable State Admin helpline phone number (`AppConstants.supportPhone`) and email (`AppConstants.supportEmail`) appear clearly.
+- [ ] **Step 2.4: Direct Password Login for Unapproved User**
+  - **Action:** Log out and log back in with `test-uninvited@gmail.com` and password.
+  - **Expected Result:** Sign-in succeeds, but router guard immediately redirects back to `/unapproved`. No access to dashboard or district operational data.
+- [ ] **Step 2.5: URL Tampering Prevention**
   - **Action:** Try to open `/`, `/centers`, `/prachar`, or `/admin` in the browser address bar.
   - **Expected Result:** The app router automatically redirects back to `/unapproved` or `/restricted`.
-- [ ] **Step 2.4: Claim Invitation Workflow**
+- [ ] **Step 2.6: Claim Invitation Workflow**
   - **Action:** Once a State Admin creates an invitation for this email, click "Check Approval Status" on the unapproved screen.
   - **Expected Result:** The database links the invitation via `claim_my_invitation()`, creates the active profile, assigns the permanent `PSSM-OD-XXXXXX` member ID, and takes the user to the Dashboard.
 
-**Success Criteria:** Uninvited email addresses receive zero data access, zero default roles, and are guided smoothly until approved.
+**Success Criteria:** Self-registration is strictly gated; uninvited email addresses receive zero data access, zero default roles, and are guided smoothly until approved.
 
 ---
 
 ### Scenario 3: Volunteer / Meditation Master
 **Persona:** Approved active field volunteer or meditation master (`volunteerMaster` role).
 
-- [ ] **Step 3.1: Log In and View Dashboard**
-  - **Action:** Log in with approved volunteer credentials.
+- [ ] **Step 3.1: Log In via Email + Password (Primary Method)**
+  - **Action:** On login screen, enter approved volunteer email and password. Use password visibility icon to verify password text. Tap **Sign In**.
   - **Expected Result:** Dashboard displays greeting, assigned district, volunteer badge, and quick operations.
+- [ ] **Step 3.2: Secondary Sign-In (Magic Link Option)**
+  - **Action:** Tap "Send magic link instead", enter email, and tap "Send Magic Sign-In Link".
+  - **Expected Result:** Magic link is dispatched; tapping the link logs the user into their dashboard seamlessly.
+- [ ] **Step 3.3: Forgot Password Reset Flow**
+  - **Action:** On password sign-in screen, tap "Forgot password?". Enter email address and request reset.
+  - **Expected Result:** Confirmation banner appears; password reset email is dispatched via Supabase.
 - [ ] **Step 3.2: Submit a Meditation Prachar Report**
   - **Action:** Navigate to Prachar -> "Submit Report". Enter event date, district, village, participant count (e.g. 35), duration, and seva notes. Submit report.
   - **Expected Result:** Report is submitted with status `pending_review`.

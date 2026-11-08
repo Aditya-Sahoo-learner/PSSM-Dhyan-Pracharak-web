@@ -24,10 +24,13 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/constants/app_constants.dart';
 import '../core/errors/failure.dart';
 import '../core/utils/app_logger.dart';
 import '../models/center_model.dart';
+import '../models/center_photo_model.dart';
 import 'auth_service.dart';
+import 'storage_service.dart';
 import 'supabase_service.dart';
 
 /// In-memory demo centers state notifier for interactive Demo Mode testing
@@ -57,6 +60,13 @@ final centersServiceProvider = Provider<CentersService>((ref) {
   return CentersService(client, ref);
 });
 
+/// Provider that fetches photos for a given center ID:
+final centerPhotosProvider = FutureProvider.family<List<CenterPhotoModel>, String>((ref, centerId) async {
+  if (centerId.trim().isEmpty) return [];
+  final service = ref.read(centersServiceProvider);
+  return service.fetchCenterPhotos(centerId);
+});
+
 /// Query filter parameter object for searching and filtering centers
 class CentersFilter {
   final String? searchQuery;
@@ -84,7 +94,7 @@ class CentersFilter {
 
 /// Provider that fetches centers based on search, district, and status filters:
 final centersListProvider = FutureProvider.family<List<CenterModel>, CentersFilter>((ref, filter) async {
-  final service = ref.watch(centersServiceProvider);
+  final service = ref.read(centersServiceProvider);
   return service.fetchCenters(filter: filter);
 });
 
@@ -254,6 +264,201 @@ class CentersService {
     } catch (e, stack) {
       AppLogger.error('Unexpected error updating center', e, stack, 'CentersService');
       throw const DatabaseFailure('Failed to update center. Please try again.');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. CENTER PHOTOS MANAGEMENT (Pre-Pilot Part C)
+  // ---------------------------------------------------------------------------
+  static final Map<String, List<CenterPhotoModel>> _demoCenterPhotos = {};
+
+  static void clearDemoCenterPhotos() => _demoCenterPhotos.clear();
+
+  /// Fetches all photos associated with a center
+  Future<List<CenterPhotoModel>> fetchCenterPhotos(String centerId) async {
+    if (centerId.trim().isEmpty) return [];
+
+    if (_isDemoMode || _client == null) {
+      return List.from(_demoCenterPhotos[centerId] ?? []);
+    }
+
+    try {
+      final response = await _client
+          .from('center_photos')
+          .select()
+          .eq('center_id', centerId)
+          .order('is_primary', ascending: false)
+          .order('sort_order', ascending: true)
+          .order('created_at', ascending: true);
+
+      final List<dynamic> data = response as List<dynamic>;
+      return data.map((json) => CenterPhotoModel.fromMap(json as Map<String, dynamic>)).toList();
+    } on PostgrestException catch (e) {
+      AppLogger.error('Error fetching center photos', e, null, 'CentersService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e) {
+      AppLogger.error('Unexpected error fetching center photos', e, null, 'CentersService');
+      return [];
+    }
+  }
+
+  /// Adds a photo to a center via secure RPC
+  Future<CenterPhotoModel> addCenterPhoto({
+    required String centerId,
+    required String storagePath,
+    bool isPrimary = false,
+    int sortOrder = 0,
+  }) async {
+    if (centerId.trim().isEmpty || storagePath.trim().isEmpty) {
+      throw const DatabaseFailure('Center ID and storage path are required.');
+    }
+
+    // Demo Mode
+    if (_isDemoMode || _client == null) {
+      final list = _demoCenterPhotos[centerId] ?? [];
+      if (list.length >= AppConstants.maxCenterPhotos) {
+        throw const DatabaseFailure(
+          'Photo limit exceeded: A center can have at most 6 photos (1 primary + 5 additional).',
+        );
+      }
+
+      final shouldBePrimary = isPrimary || list.isEmpty;
+      if (shouldBePrimary) {
+        for (var i = 0; i < list.length; i++) {
+          list[i] = list[i].copyWith(isPrimary: false);
+        }
+      }
+
+      final newPhoto = CenterPhotoModel(
+        id: 'demo-photo-${DateTime.now().millisecondsSinceEpoch}-${list.length}',
+        centerId: centerId,
+        storagePath: storagePath,
+        isPrimary: shouldBePrimary,
+        sortOrder: sortOrder == 0 ? list.length : sortOrder,
+        createdAt: DateTime.now(),
+      );
+
+      list.add(newPhoto);
+      _demoCenterPhotos[centerId] = list;
+      _ref.invalidate(centerPhotosProvider(centerId));
+      _ref.invalidate(centersListProvider);
+      return newPhoto;
+    }
+
+    // Live Supabase via secure RPC
+    try {
+      final response = await _client.rpc<dynamic>('add_center_photo', params: {
+        'p_center_id': centerId,
+        'p_storage_path': storagePath,
+        'p_is_primary': isPrimary,
+        'p_sort_order': sortOrder,
+      });
+
+      final map = response as Map<String, dynamic>;
+      final photoId = map['photo_id'] as String? ?? '';
+      final newPhoto = CenterPhotoModel(
+        id: photoId,
+        centerId: centerId,
+        storagePath: storagePath,
+        isPrimary: map['is_primary'] as bool? ?? isPrimary,
+        sortOrder: sortOrder,
+        createdAt: DateTime.now(),
+      );
+
+      _ref.invalidate(centerPhotosProvider(centerId));
+      _ref.invalidate(centersListProvider);
+      return newPhoto;
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgreSQL error adding center photo', e, null, 'CentersService');
+      throw DatabaseFailure(
+        e.code == '42501'
+            ? 'Access denied by Row Level Security: You do not have permission to add photos for this center.'
+            : e.message,
+        code: e.code,
+      );
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error adding center photo', e, stack, 'CentersService');
+      throw DatabaseFailure(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Deletes a center photo via secure RPC and removes it from storage
+  Future<void> deleteCenterPhoto({
+    required String photoId,
+    required String centerId,
+    String? storagePath,
+  }) async {
+    if (photoId.trim().isEmpty) return;
+
+    if (_isDemoMode || _client == null) {
+      final list = _demoCenterPhotos[centerId] ?? [];
+      final idx = list.indexWhere((p) => p.id == photoId);
+      if (idx != -1) {
+        final removed = list.removeAt(idx);
+        if (removed.isPrimary && list.isNotEmpty) {
+          list[0] = list[0].copyWith(isPrimary: true);
+        }
+      }
+      _demoCenterPhotos[centerId] = list;
+      if (storagePath != null) {
+        await _ref.read(storageServiceProvider).deleteCenterPhotoFromStorage(storagePath);
+      }
+      _ref.invalidate(centerPhotosProvider(centerId));
+      _ref.invalidate(centersListProvider);
+      return;
+    }
+
+    try {
+      await _client.rpc<dynamic>('delete_center_photo', params: {
+        'p_photo_id': photoId,
+      });
+
+      if (storagePath != null && storagePath.isNotEmpty) {
+        await _ref.read(storageServiceProvider).deleteCenterPhotoFromStorage(storagePath);
+      }
+
+      _ref.invalidate(centerPhotosProvider(centerId));
+      _ref.invalidate(centersListProvider);
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgreSQL error deleting center photo', e, null, 'CentersService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error deleting center photo', e, stack, 'CentersService');
+      throw const DatabaseFailure('Failed to remove photo.');
+    }
+  }
+
+  /// Sets a photo as the primary banner for a center via secure RPC
+  Future<void> setCenterPrimaryPhoto({
+    required String photoId,
+    required String centerId,
+  }) async {
+    if (photoId.trim().isEmpty) return;
+
+    if (_isDemoMode || _client == null) {
+      final list = _demoCenterPhotos[centerId] ?? [];
+      for (var i = 0; i < list.length; i++) {
+        list[i] = list[i].copyWith(isPrimary: list[i].id == photoId);
+      }
+      _demoCenterPhotos[centerId] = list;
+      _ref.invalidate(centerPhotosProvider(centerId));
+      _ref.invalidate(centersListProvider);
+      return;
+    }
+
+    try {
+      await _client.rpc<dynamic>('set_center_primary_photo', params: {
+        'p_photo_id': photoId,
+      });
+
+      _ref.invalidate(centerPhotosProvider(centerId));
+      _ref.invalidate(centersListProvider);
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgreSQL error setting primary photo', e, null, 'CentersService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error setting primary photo', e, stack, 'CentersService');
+      throw const DatabaseFailure('Failed to update primary photo.');
     }
   }
 }

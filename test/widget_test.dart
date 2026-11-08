@@ -2,10 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dhyanajoga/main.dart';
+import 'package:dhyanajoga/config/env.dart';
 import 'package:dhyanajoga/core/constants/app_constants.dart';
 import 'package:dhyanajoga/features/auth/presentation/login_screen.dart';
 
 void main() {
+  test('Env.init starts cleanly without bundled .env asset', () async {
+    // Verifies that Env.init() does not throw even if .env is missing or not bundled
+    await expectLater(Env.init(), completes);
+    expect(Env.supabaseUrl, isNotEmpty);
+    expect(Env.supabaseAnonKey, isNotEmpty);
+  });
+
   testWidgets('PSSM Odisha App boots and displays branding', (WidgetTester tester) async {
     // Build our app and trigger a frame.
     await tester.pumpWidget(
@@ -27,7 +35,7 @@ void main() {
     expect(find.text('Approved Reports'), findsOneWidget);
   });
 
-  testWidgets('LoginScreen renders email input and magic link action', (WidgetTester tester) async {
+  testWidgets('LoginScreen renders email, password inputs, and primary Sign In action', (WidgetTester tester) async {
     await tester.pumpWidget(
       const ProviderScope(
         child: MaterialApp(
@@ -36,10 +44,12 @@ void main() {
       ),
     );
 
-    // Verify presence of title, email input, and magic link button
+    // Verify presence of title, email input, password input, and Sign In button
     expect(find.text('PSSM Odisha Dhyan Pracharak'), findsWidgets);
-    expect(find.byType(TextField), findsOneWidget);
-    expect(find.text('Send Magic Sign-In Link'), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(2));
+    expect(find.text('Sign In'), findsOneWidget);
+    expect(find.text('Forgot password?'), findsOneWidget);
+    expect(find.text('Send magic link instead'), findsOneWidget);
     expect(find.textContaining('Demo'), findsWidgets);
   });
 }

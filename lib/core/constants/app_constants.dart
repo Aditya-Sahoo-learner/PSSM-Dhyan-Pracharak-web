@@ -128,6 +128,12 @@ abstract class AppConstants {
   // Supabase private storage bucket names:
   static const String pracharPhotosBucket = 'prachar-photos';
   static const String profilePhotosBucket = 'profile-photos';
+  static const String centerPhotosBucket = 'center-photos';
+  static const String eventPhotosBucket = 'event-photos';
+
+  // Photo limits (enforced client-side and at database level):
+  static const int maxCenterPhotos = 6; // 1 primary + 5 additional
+  static const int maxEventPhotos = 9; // 1 banner + 8 additional
 
   // Default compression quality (0-100):
   static const int defaultPhotoQuality = 80;
@@ -222,7 +228,9 @@ abstract class AppConstants {
   // ---------------------------------------------------------------------------
   // [CUSTOMIZE HERE] Support & State Office Contact Details
   // ---------------------------------------------------------------------------
-  // Update these when state coordinators or official helplines change:
+  // Displayed on the "Access Not Yet Approved" screen and administrative help cards.
+  // Replace these placeholder contact details with real PSSM Odisha State Admin
+  // support phone number and official coordinator email address:
   static const String supportEmail = 'support@pssm-odisha.org';
   static const String supportPhone = '+91 94370 12345';
   static const String stateOfficeLocation = 'Bhubaneswar, Odisha';

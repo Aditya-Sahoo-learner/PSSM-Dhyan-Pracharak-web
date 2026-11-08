@@ -30,9 +30,11 @@ import '../features/auth/presentation/access_restricted_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/unapproved_access_screen.dart';
 import '../features/public/presentation/join_pssm_screen.dart';
+import '../features/centers/presentation/center_detail_screen.dart';
 import '../features/centers/presentation/center_form_screen.dart';
 import '../features/centers/presentation/centers_screen.dart';
 import '../features/dashboard/presentation/dashboard_screen.dart';
+import '../features/events/presentation/event_detail_screen.dart';
 import '../features/events/presentation/event_form_screen.dart';
 import '../features/events/presentation/events_screen.dart';
 import '../features/people/presentation/people_screen.dart';
@@ -116,9 +118,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           }
         }
 
-        // If authenticated and visiting login page, redirect to dashboard:
+        // If authenticated and visiting login page:
         if (isAuthenticated && isLogin) {
-          return RoutePaths.dashboard;
+          if (isDemo) return RoutePaths.dashboard;
+          final profileAsync = ref.read(currentUserProfileProvider);
+          final profile = profileAsync.valueOrNull;
+          if (profile != null) {
+            return profile.isApproved ? RoutePaths.dashboard : RoutePaths.unapproved;
+          }
+          // Profile is still loading; do not prematurely redirect to dashboard
+          return null;
         }
       }
 
@@ -233,6 +242,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
 
+      // 4c. Kendra Details & Photo Gallery
+      GoRoute(
+        path: RoutePaths.centerDetail,
+        builder: (context, state) => CenterDetailScreen(
+          center: state.extra as CenterModel?,
+          centerId: state.uri.queryParameters['centerId'],
+        ),
+      ),
+
       // 5. Prachar & Field Activity Reports
       GoRoute(
         path: RoutePaths.prachar,
@@ -270,6 +288,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: RoutePaths.editEvent,
         builder: (context, state) => EventFormScreen(
           initialEvent: state.extra as EventModel?,
+        ),
+      ),
+
+      // 6c. Event Details & Photo Gallery
+      GoRoute(
+        path: RoutePaths.eventDetail,
+        builder: (context, state) => EventDetailScreen(
+          event: state.extra as EventModel?,
+          eventId: state.uri.queryParameters['eventId'],
         ),
       ),
 

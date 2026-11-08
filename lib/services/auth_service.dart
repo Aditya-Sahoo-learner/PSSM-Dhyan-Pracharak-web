@@ -28,7 +28,10 @@ import '../config/env.dart';
 import '../core/errors/failure.dart';
 import '../core/utils/app_logger.dart';
 import '../models/app_user.dart';
+import '../models/center_model.dart';
 import '../models/user_role.dart';
+import 'centers_service.dart';
+import 'district_lead_service.dart';
 import 'supabase_service.dart';
 
 /// Provider for AuthService singleton
@@ -335,6 +338,147 @@ class AuthService {
       AppLogger.error('Failed to claim pending invitation', e, stack, 'AuthService');
       return {'success': false, 'message': e.toString()};
     }
+  }
+
+  /// Registers a newly signed-up user as a Master / Volunteer (Instant Activation).
+  Future<Map<String, dynamic>> registerMasterVolunteer({
+    required String fullName,
+    required String phone,
+    required String district,
+    String? centerId,
+  }) async {
+    final cleanName = fullName.trim();
+    final cleanDistrict = district.trim();
+
+    if (cleanName.isEmpty) throw const AuthFailure('Full name is required.');
+    if (cleanDistrict.isEmpty) throw const AuthFailure('District is required.');
+
+    if (!isLiveSupabaseAvailable) {
+      AppLogger.info('Demo Mode active: Simulating Master / Volunteer registration for $cleanName', 'AuthService');
+      enterDemoMode(UserRole.volunteerMaster);
+      _ref.invalidate(currentUserProfileProvider);
+      return {
+        'success': true,
+        'role': 'master_volunteer',
+        'status': 'ACTIVE',
+        'message': 'Master / Volunteer registration successful.',
+      };
+    }
+
+    try {
+      final res = await _client!.rpc<dynamic>('register_master_volunteer', params: {
+        'p_full_name': cleanName,
+        'p_phone': phone.trim(),
+        'p_district': cleanDistrict,
+        'p_center_id': centerId,
+      });
+      _ref.invalidate(currentUserProfileProvider);
+      return Map<String, dynamic>.from(res as Map);
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgreSQL error registering master volunteer', e, null, 'AuthService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error registering master volunteer', e, stack, 'AuthService');
+      throw DatabaseFailure(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Registers a newly signed-up user as a Centre In-Charge (Instant Activation with Kendra record).
+  Future<Map<String, dynamic>> registerCenterIncharge({
+    required String fullName,
+    required String phone,
+    required String district,
+    String? centerName,
+    String? centerAddress,
+    String? additionalInfo,
+    String? existingCenterId,
+  }) async {
+    final cleanName = fullName.trim();
+    final cleanDistrict = district.trim();
+    final cleanCenterName = centerName?.trim() ?? '';
+
+    if (cleanName.isEmpty) throw const AuthFailure('Full name is required.');
+    if (cleanDistrict.isEmpty) throw const AuthFailure('District is required.');
+    if (existingCenterId == null && cleanCenterName.isEmpty) {
+      throw const AuthFailure('Centre name is required.');
+    }
+
+    if (!isLiveSupabaseAvailable) {
+      AppLogger.info('Demo Mode active: Simulating Centre In-Charge registration for $cleanName', 'AuthService');
+      String assignedCenterId;
+      if (existingCenterId != null) {
+        assignedCenterId = existingCenterId;
+        final existingCenter = _ref.read(demoCentersProvider).where((c) => c.id == existingCenterId).firstOrNull;
+        if (existingCenter != null) {
+          _ref.read(demoCentersProvider.notifier).updateCenter(
+            existingCenter.copyWith(inchargeId: 'demo-incharge-001'),
+          );
+        }
+      } else {
+        final newCenter = CenterModel(
+          id: 'demo-center-${DateTime.now().millisecondsSinceEpoch}',
+          name: cleanCenterName,
+          district: cleanDistrict,
+          address: centerAddress?.trim() ?? '',
+          inchargeId: 'demo-incharge-001',
+          status: 'active',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        );
+        _ref.read(demoCentersProvider.notifier).addCenter(newCenter);
+        assignedCenterId = newCenter.id;
+      }
+      enterDemoMode(UserRole.centerInCharge);
+      _ref.invalidate(currentUserProfileProvider);
+      return {
+        'success': true,
+        'role': 'center_incharge',
+        'status': 'ACTIVE',
+        'center_id': assignedCenterId,
+        'message': 'Centre In-charge registration successful.',
+      };
+    }
+
+    try {
+      final res = await _client!.rpc<dynamic>('register_center_incharge', params: {
+        'p_full_name': cleanName,
+        'p_phone': phone.trim(),
+        'p_district': cleanDistrict,
+        'p_center_name': cleanCenterName,
+        'p_center_address': centerAddress?.trim() ?? '',
+        'p_additional_info': additionalInfo?.trim(),
+        if (existingCenterId != null) 'p_existing_center_id': existingCenterId,
+      });
+      _ref.invalidate(currentUserProfileProvider);
+      return Map<String, dynamic>.from(res as Map);
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgreSQL error registering center in-charge', e, null, 'AuthService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error registering center in-charge', e, stack, 'AuthService');
+      throw DatabaseFailure(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Submits an application for District Lead (Status: PENDING_APPROVAL).
+  Future<Map<String, dynamic>> submitDistrictLeadApplication({
+    required String fullName,
+    required String phone,
+    required String requestedDistrict,
+    required String organizationalExperience,
+    required String applicationReason,
+    String? additionalInfo,
+    String state = 'Odisha',
+  }) async {
+    return _ref.read(districtLeadServiceProvider).submitApplication(
+      fullName: fullName,
+      phone: phone,
+      requestedDistrict: requestedDistrict,
+      organizationalExperience: organizationalExperience,
+      applicationReason: applicationReason,
+      additionalInfo: additionalInfo,
+      state: state,
+    );
   }
 
   /// Switches the app into interactive Demo Mode for a specific role (Debug/Testing only)

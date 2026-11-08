@@ -8,18 +8,16 @@
 // Displays the directory of meditation pyramids, halls, and Kendras across Odisha.
 // Features:
 // 1. Live database queries via `centersListProvider` with real-time district,
-//    status, and text search filtering.
-// 2. Clear mobile-first card design displaying address, capacity, meditation
-//    schedules, and Google Maps location button.
-// 3. Role-based permissions:
+//    block, center type, status, and text search filtering.
+// 2. Summary stats header (Total Centers, Active, Under Construction).
+// 3. Clear mobile-first card design displaying center code, in-charge, address,
+//    capacity, meditation schedules, and Google Maps location button.
+// 4. Role-based permissions:
 //    - State Admin & District Coordinator see the (+) Floating Action Button to add centers.
 //    - Edit button appears only for authorized users (State Admin, District Coordinator
 //      in their district, or Center In-Charge for their assigned center).
-// 4. Interactive Demo Mode banner: "Demo data — not saved".
-// 5. Empty states, loading spinners, and error retry handling.
-//
-// Who can edit this:
-// Safe to customize visible labels, filter choices, and card subtitles marked with `[CUSTOMIZE HERE]`.
+// 5. Interactive Demo Mode banner: "Demo data — not saved".
+// 6. Empty states, loading spinners, and error retry handling.
 // ==============================================================================
 
 import 'package:flutter/material.dart';
@@ -34,6 +32,7 @@ import '../../../models/user_role.dart';
 import '../../../routing/route_paths.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/centers_service.dart';
+import '../../../services/districts_service.dart';
 import '../../../services/storage_service.dart';
 import '../../../shared/widgets/app_scaffold.dart';
 import '../../../shared/widgets/empty_state_card.dart';
@@ -46,21 +45,31 @@ class CentersScreen extends ConsumerStatefulWidget {
 }
 
 class _CentersScreenState extends ConsumerState<CentersScreen> {
-  // [CUSTOMIZE HERE] Search & Filter Defaults
   String _selectedDistrict = 'All Districts';
+  final String _selectedBlock = 'All Blocks';
+  String _selectedCenterType = 'All Types';
   String _selectedStatus = 'all'; // 'all', 'active', 'under_construction', 'inactive'
+  bool _sortAlphabetical = false;
+
   final _searchController = TextEditingController();
+  final _blockController = TextEditingController();
   String _searchQuery = '';
 
   @override
   void dispose() {
     _searchController.dispose();
+    _blockController.dispose();
     super.dispose();
   }
 
   /// Checks whether the authenticated user has permission to add new centers:
-  bool _canAddCenter(UserRole role) {
-    return role == UserRole.stateAdmin || role == UserRole.districtCoordinator;
+  bool _canAddCenter(UserRole role, [dynamic currentUser]) {
+    if (role == UserRole.stateAdmin) return true;
+    if (role == UserRole.districtCoordinator) {
+      if (currentUser == null) return false;
+      return currentUser.isApproved == true;
+    }
+    return false;
   }
 
   /// Checks whether the authenticated user has permission to edit a specific center:
@@ -71,10 +80,11 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
     // State Admin can edit all centers across Odisha
     if (role == UserRole.stateAdmin) return true;
 
-    // District Coordinator can edit centers only in their assigned district
+    // District Coordinator can edit centers only in their assigned district (if approved)
     if (role == UserRole.districtCoordinator) {
+      if (currentUser.isApproved != true) return false;
       final myDistrict = currentUser.assignedDistrict as String?;
-      return myDistrict != null && myDistrict == center.district;
+      return myDistrict != null && myDistrict.toLowerCase() == center.district.toLowerCase();
     }
 
     // Center In-Charge can edit ONLY their own assigned center
@@ -98,15 +108,18 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
     final currentFilter = CentersFilter(
       searchQuery: _searchQuery,
       district: _selectedDistrict,
+      block: _selectedBlock,
+      centerType: _selectedCenterType,
       status: _selectedStatus,
+      sortAlphabetical: _sortAlphabetical,
     );
 
     final centersAsync = ref.watch(centersListProvider(currentFilter));
+    final statsAsync = ref.watch(stateCenterStatsProvider);
 
     return AppScaffold(
-      // [CUSTOMIZE HERE] Screen Title
       title: 'Dhyana Kendras (କେନ୍ଦ୍ର)',
-      floatingActionButton: _canAddCenter(userRole)
+      floatingActionButton: _canAddCenter(userRole, currentUser)
           ? FloatingActionButton.extended(
               onPressed: () => context.go(RoutePaths.addCenter),
               icon: const Icon(Icons.add),
@@ -117,13 +130,12 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
       child: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(centersListProvider(currentFilter));
+          ref.invalidate(stateCenterStatsProvider);
         },
         child: ListView(
           padding: AppDimensions.screenPadding,
           children: [
-            // -----------------------------------------------------------------
             // Demo Mode Warning Banner
-            // -----------------------------------------------------------------
             if (isDemo)
               Container(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -151,13 +163,39 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
                 ),
               ),
 
-            // -----------------------------------------------------------------
-            // Search Bar (Center Name, District, Block, Village)
-            // -----------------------------------------------------------------
+            // Summary Statistics Chips
+            statsAsync.when(
+              data: (stats) {
+                return Card(
+                  elevation: 0.5,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  color: AppColors.surfaceLight,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _buildStatChip('Total Centers', '${stats.totalCenters}', AppColors.saffronPrimary),
+                        const VerticalDivider(width: 1),
+                        _buildStatChip('Active', '${stats.activeCenters}', AppColors.meditationGreen),
+                        const VerticalDivider(width: 1),
+                        _buildStatChip('Building', '${stats.underConstruction}', Colors.orange),
+                        const VerticalDivider(width: 1),
+                        _buildStatChip('Districts', '${stats.activeDistricts}/30', Colors.blueGrey),
+                      ],
+                    ),
+                  ),
+                );
+              },
+              loading: () => const SizedBox.shrink(),
+              error: (_, __) => const SizedBox.shrink(),
+            ),
+
+            // Search Bar
             TextField(
               controller: _searchController,
               decoration: InputDecoration(
-                hintText: 'Search kendra by name, district, block, or village...',
+                hintText: 'Search kendra by name, code (KHO-001), district, block...',
                 prefixIcon: const Icon(Icons.search, color: AppColors.saffronPrimary),
                 suffixIcon: _searchQuery.isNotEmpty
                     ? IconButton(
@@ -175,21 +213,50 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
             ),
             const SizedBox(height: 12),
 
-            // -----------------------------------------------------------------
-            // District & Status Filters Row
-            // -----------------------------------------------------------------
+            // Filter Expandable Card
             Card(
               elevation: 0.5,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
+                padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Filter Centers',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondary),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Filters & Sorting',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondary),
+                        ),
+                        // Sort toggle button
+                        InkWell(
+                          onTap: () {
+                            setState(() => _sortAlphabetical = !_sortAlphabetical);
+                          },
+                          borderRadius: BorderRadius.circular(4),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _sortAlphabetical ? Icons.sort_by_alpha : Icons.access_time,
+                                  size: 16,
+                                  color: AppColors.saffronPrimary,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _sortAlphabetical ? 'A - Z' : 'Recent',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.saffronPrimary),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
+
+                    // Row 1: District & Status
                     Row(
                       children: [
                         // District Filter Dropdown
@@ -245,15 +312,32 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
                         ),
                       ],
                     ),
+                    const Divider(height: 16),
+
+                    // Row 2: Center Type Filter
+                    DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        isExpanded: true,
+                        value: _selectedCenterType,
+                        icon: const Icon(Icons.category_outlined, size: 18, color: AppColors.saffronPrimary),
+                        items: ['All Types', ...AppConstants.centerTypes].map((t) {
+                          return DropdownMenuItem<String>(
+                            value: t,
+                            child: Text(t, style: const TextStyle(fontSize: 13)),
+                          );
+                        }).toList(),
+                        onChanged: (val) {
+                          if (val != null) setState(() => _selectedCenterType = val);
+                        },
+                      ),
+                    ),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 12),
 
-            // -----------------------------------------------------------------
-            // Centers List / States
-            // -----------------------------------------------------------------
+            // Centers List
             centersAsync.when(
               loading: () => const Padding(
                 padding: EdgeInsets.symmetric(vertical: 48.0),
@@ -299,14 +383,17 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
                 if (centers.isEmpty) {
                   return EmptyStateCard(
                     icon: Icons.temple_buddhist_outlined,
-                    title: _searchQuery.isNotEmpty || _selectedDistrict != 'All Districts' || _selectedStatus != 'all'
+                    title: _searchQuery.isNotEmpty ||
+                            _selectedDistrict != 'All Districts' ||
+                            _selectedStatus != 'all' ||
+                            _selectedCenterType != 'All Types'
                         ? 'No Kendras match your search'
                         : 'No Dhyana Kendras registered yet',
                     message: _searchQuery.isNotEmpty
-                        ? 'Try adjusting your district filter or search query.'
-                        : 'Be the first to register a meditation center in this district.',
-                    actionLabel: _canAddCenter(userRole) ? 'Add First Center' : null,
-                    onAction: _canAddCenter(userRole) ? () => context.go(RoutePaths.addCenter) : null,
+                        ? 'Try adjusting your filters or search query.'
+                        : 'Be the first to register a meditation center.',
+                    actionLabel: _canAddCenter(userRole, currentUser) ? 'Add First Center' : null,
+                    onAction: _canAddCenter(userRole, currentUser) ? () => context.go(RoutePaths.addCenter) : null,
                   );
                 }
 
@@ -316,7 +403,8 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 4.0),
                       child: Text(
-                        'Showing ${centers.length} Kendra${centers.length > 1 ? 's' : ''}',
+                        'Showing ${centers.length} Kendra${centers.length > 1 ? 's' : ''}'
+                        '${_sortAlphabetical ? ' (Alphabetical A-Z)' : ''}',
                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
                       ),
                     ),
@@ -333,11 +421,25 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
     );
   }
 
+  Widget _buildStatChip(String label, String value, Color color) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color),
+        ),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
+        ),
+      ],
+    );
+  }
+
   /// Builds a single Kendra card with full operational details
   Widget _buildCenterCard(CenterModel center, dynamic currentUser) {
     final canEdit = _canEditCenter(center, currentUser);
 
-    // Color code status badge
     Color statusColor;
     Color statusBg;
     String statusTitle;
@@ -374,7 +476,7 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Top Header: Center Name, Type & Status
+              // Top Header: Thumbnail, Name, Code, Type & Status
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -382,147 +484,186 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                center.name,
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                              ),
+                            ),
+                            if (center.code != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppColors.saffronContainer,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  center.code!,
+                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.saffronDark),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.saffronPrimary.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                center.centerType,
+                                style: const TextStyle(
+                                    fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.saffronPrimary),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: statusBg,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                statusTitle,
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: statusColor),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (canEdit)
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined, color: AppColors.saffronPrimary, size: 20),
+                      tooltip: 'Edit Kendra Details',
+                      onPressed: () {
+                        context.push(RoutePaths.editCenter, extra: center);
+                      },
+                    ),
+                ],
+              ),
+              const Divider(height: 20),
+
+              // District & Location Information
+              Row(
+                children: [
+                  const Icon(Icons.location_on_outlined, size: 16, color: AppColors.saffronPrimary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${center.villageOrCity != null ? '${center.villageOrCity}, ' : ''}${center.block != null ? '${center.block}, ' : ''}${center.district}',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+              if (center.address != null && center.address!.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Padding(
+                  padding: const EdgeInsets.only(left: 22.0),
+                  child: Text(
+                    center.address!,
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+
+              // Meditation Timings & Capacity Row
+              Row(
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.schedule, size: 16, color: AppColors.textSecondary),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            center.openingTime != null && center.closingTime != null
+                                ? '${center.openingTime} - ${center.closingTime}'
+                                : center.meditationTimings,
+                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Row(
                     children: [
+                      const Icon(Icons.people_outline, size: 16, color: AppColors.textSecondary),
+                      const SizedBox(width: 6),
                       Text(
-                        center.name,
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppColors.saffronPrimary.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              center.centerType,
-                              style: const TextStyle(
-                                  fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.saffronPrimary),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: statusBg,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              statusTitle,
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: statusColor),
-                            ),
-                          ),
-                        ],
+                        '${center.seatingCapacity} seats',
+                        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                       ),
                     ],
                   ),
+                ],
+              ),
+
+              // In-charge display
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.person_pin_circle_outlined, size: 16, color: AppColors.saffronDark),
+                  const SizedBox(width: 6),
+                  Text(
+                    center.inchargeName != null
+                        ? 'In-charge: ${center.inchargeName}'
+                        : (center.inchargeId != null ? 'In-charge Assigned' : 'No In-charge Assigned'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: center.inchargeId != null ? FontWeight.w600 : FontWeight.normal,
+                      color: center.inchargeId != null ? AppColors.textPrimary : AppColors.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+
+              // Notes / Pyramid Details
+              if (center.notes != null && center.notes!.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceLight,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    center.notes!,
+                    style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: AppColors.textSecondary),
+                  ),
                 ),
-                if (canEdit)
-                  IconButton(
-                    icon: const Icon(Icons.edit_outlined, color: AppColors.saffronPrimary, size: 20),
-                    tooltip: 'Edit Kendra Details',
+              ],
+
+              // Action Buttons: Google Maps Link
+              if (center.mapUrl != null && center.mapUrl!.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.map_outlined, size: 16),
+                    label: const Text('Open Location Map', style: TextStyle(fontSize: 12)),
                     onPressed: () {
-                      context.push(RoutePaths.editCenter, extra: center);
+                      _showMapDialog(context, center);
                     },
                   ),
-              ],
-            ),
-            const Divider(height: 20),
-
-            // District & Location Information
-            Row(
-              children: [
-                const Icon(Icons.location_on_outlined, size: 16, color: AppColors.saffronPrimary),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    '${center.villageOrCity != null ? '${center.villageOrCity}, ' : ''}${center.district}',
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-                  ),
                 ),
               ],
-            ),
-            if (center.address != null && center.address!.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Padding(
-                padding: const EdgeInsets.only(left: 22.0),
-                child: Text(
-                  center.address!,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                ),
-              ),
             ],
-            const SizedBox(height: 10),
-
-            // Meditation Timings & Capacity Row
-            Row(
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      const Icon(Icons.schedule, size: 16, color: AppColors.textSecondary),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          center.meditationTimings,
-                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Row(
-                  children: [
-                    const Icon(Icons.people_outline, size: 16, color: AppColors.textSecondary),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${center.seatingCapacity} seats',
-                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-
-            // Notes / Pyramid Details
-            if (center.notes != null && center.notes!.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceLight,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  center.notes!,
-                  style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: AppColors.textSecondary),
-                ),
-              ),
-            ],
-
-            // Action Buttons: Google Maps Link
-            if (center.mapUrl != null && center.mapUrl!.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  icon: const Icon(Icons.map_outlined, size: 16),
-                  label: const Text('Open Location Map', style: TextStyle(fontSize: 12)),
-                  onPressed: () {
-                    _showMapDialog(context, center);
-                  },
-                ),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
   }
 
   Widget _buildCenterThumbnail(CenterModel center) {
@@ -550,31 +691,24 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
                 return Image.network(
                   url,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => _buildFallbackThumbnail(),
+                  errorBuilder: (_, __, ___) => _buildPlaceholderIcon(),
                 );
               }
-              return _buildFallbackThumbnail();
+              return _buildPlaceholderIcon();
             },
             loading: () => Container(
               color: AppColors.saffronContainer,
-              child: const Center(
-                child: SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.saffronPrimary),
-                ),
-              ),
+              child: const Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))),
             ),
-            error: (_, __) => _buildFallbackThumbnail(),
+            error: (_, __) => _buildPlaceholderIcon(),
           ),
         ),
       );
     }
-
-    return _buildFallbackThumbnail();
+    return _buildPlaceholderIcon();
   }
 
-  Widget _buildFallbackThumbnail() {
+  Widget _buildPlaceholderIcon() {
     return Container(
       width: 48,
       height: 48,
@@ -583,36 +717,26 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
         borderRadius: BorderRadius.circular(8),
       ),
       child: const Center(
-        child: Icon(Icons.change_history, color: AppColors.saffronPrimary, size: 24),
+        child: Icon(Icons.temple_buddhist, color: AppColors.saffronPrimary, size: 24),
       ),
     );
   }
 
-  /// Displays location dialog with Google Maps link and copy action
   void _showMapDialog(BuildContext context, CenterModel center) {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.map, color: AppColors.saffronPrimary),
-            const SizedBox(width: 8),
-            Expanded(child: Text(center.name, style: const TextStyle(fontSize: 16))),
-          ],
-        ),
+        title: Text(center.name),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Google Maps Location URL:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
+            const Text('Google Maps Location URL:'),
+            const SizedBox(height: 8),
             SelectableText(
               center.mapUrl ?? '',
               style: const TextStyle(fontSize: 12, color: Colors.blue),
             ),
-            const SizedBox(height: 12),
-            if (center.address != null)
-              Text('Address: ${center.address}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           ],
         ),
         actions: [
@@ -624,7 +748,7 @@ class _CentersScreenState extends ConsumerState<CentersScreen> {
                 const SnackBar(content: Text('Map URL copied to clipboard!')),
               );
             },
-            child: const Text('Copy Map Link'),
+            child: const Text('Copy Link'),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx),

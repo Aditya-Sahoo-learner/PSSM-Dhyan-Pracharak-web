@@ -6,16 +6,15 @@
 //
 // What this file does:
 // Provides a mobile-optimized form to register a new Dhyana Kendra or update
-// an existing Kendra's details (timings, seating capacity, address, status).
+// an existing Kendra's details (code, timings, seating capacity, address, status,
+// contacts, opening/closing hours, regular meditation days, GPS, photos).
 //
 // Role-based editing rules:
 // - State Admin: Can create/edit centers in any of the 30 Odisha districts.
 // - District Coordinator: Can create/edit centers only within their assigned district.
-// - Center In-Charge: Can edit only their assigned center; cannot create new centers.
+// - Center In-Charge: Can edit only their assigned center; cannot change district,
+//   status, code, or in-charge. Cannot create new centers.
 // - Volunteer: Cannot access this form.
-//
-// Who can edit this:
-// Safe to customize field labels and hint text marked with `[CUSTOMIZE HERE]`.
 // ==============================================================================
 
 import 'package:flutter/material.dart';
@@ -48,17 +47,28 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
   final _formKey = GlobalKey<FormState>();
 
   late TextEditingController _nameController;
+  late TextEditingController _codeController;
   late TextEditingController _blockController;
   late TextEditingController _villageController;
   late TextEditingController _addressController;
+  late TextEditingController _pinCodeController;
+  late TextEditingController _contactPersonController;
+  late TextEditingController _contactNumberController;
+  late TextEditingController _emailController;
   late TextEditingController _mapUrlController;
+  late TextEditingController _latController;
+  late TextEditingController _lngController;
   late TextEditingController _capacityController;
   late TextEditingController _timingsController;
+  late TextEditingController _openingTimeController;
+  late TextEditingController _closingTimeController;
+  late TextEditingController _descriptionController;
   late TextEditingController _notesController;
 
   late String _selectedDistrict;
   late String _selectedCenterType;
   late String _selectedStatus;
+  List<String> _selectedMeditationDays = [];
 
   bool _isSaving = false;
   String? _errorMessage;
@@ -69,23 +79,50 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
 
   bool get _isEditing => widget.initialCenter != null;
 
+  static const List<String> _weekDays = [
+    'Daily',
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+
   @override
   void initState() {
     super.initState();
     final center = widget.initialCenter;
 
     _nameController = TextEditingController(text: center?.name ?? '');
+    _codeController = TextEditingController(text: center?.code ?? '');
     _blockController = TextEditingController(text: center?.block ?? '');
     _villageController = TextEditingController(text: center?.villageOrCity ?? '');
     _addressController = TextEditingController(text: center?.address ?? '');
+    _pinCodeController = TextEditingController(text: center?.pinCode ?? '');
+    _contactPersonController = TextEditingController(text: center?.contactPerson ?? '');
+    _contactNumberController = TextEditingController(text: center?.contactNumber ?? '');
+    _emailController = TextEditingController(text: center?.email ?? '');
     _mapUrlController = TextEditingController(text: center?.mapUrl ?? '');
+    _latController = TextEditingController(text: center?.latitude != null ? center!.latitude.toString() : '');
+    _lngController = TextEditingController(text: center?.longitude != null ? center!.longitude.toString() : '');
     _capacityController = TextEditingController(text: center != null ? center.seatingCapacity.toString() : '50');
     _timingsController = TextEditingController(text: center?.meditationTimings ?? '6:00 AM & 6:00 PM');
+    _openingTimeController = TextEditingController(text: center?.openingTime ?? '06:00 AM');
+    _closingTimeController = TextEditingController(text: center?.closingTime ?? '08:00 PM');
+    _descriptionController = TextEditingController(text: center?.description ?? '');
     _notesController = TextEditingController(text: center?.notes ?? '');
 
     _selectedDistrict = center?.district ?? AppConstants.odishaDistricts.first;
     _selectedCenterType = center?.centerType ?? AppConstants.centerTypes.first;
     _selectedStatus = center?.status ?? AppConstants.statusActive;
+
+    if (center?.regularMeditationDays?.isNotEmpty == true) {
+      _selectedMeditationDays = center!.regularMeditationDays!.split(',').map((s) => s.trim()).toList();
+    } else {
+      _selectedMeditationDays = ['Daily'];
+    }
 
     if (center != null) {
       _savedCenterId = center.id;
@@ -93,6 +130,13 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
         _loadExistingPhotos(center.id);
       });
     }
+  }
+
+  void _autoGenerateCode() {
+    final cleanDist = _selectedDistrict.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z]'), '');
+    final prefix = cleanDist.length >= 3 ? cleanDist.substring(0, 3) : 'KHO';
+    final randomSuffix = (100 + (DateTime.now().millisecondsSinceEpoch % 900)).toString();
+    _codeController.text = '$prefix-$randomSuffix';
   }
 
   Future<void> _loadExistingPhotos(String centerId) async {
@@ -171,12 +215,22 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _codeController.dispose();
     _blockController.dispose();
     _villageController.dispose();
     _addressController.dispose();
+    _pinCodeController.dispose();
+    _contactPersonController.dispose();
+    _contactNumberController.dispose();
+    _emailController.dispose();
     _mapUrlController.dispose();
+    _latController.dispose();
+    _lngController.dispose();
     _capacityController.dispose();
     _timingsController.dispose();
+    _openingTimeController.dispose();
+    _closingTimeController.dispose();
+    _descriptionController.dispose();
     _notesController.dispose();
     super.dispose();
   }
@@ -199,14 +253,31 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
     });
 
     final capacity = int.tryParse(_capacityController.text.trim()) ?? 50;
+    final lat = double.tryParse(_latController.text.trim());
+    final lng = double.tryParse(_lngController.text.trim());
+
+    final codeVal = _codeController.text.trim().isEmpty ? null : _codeController.text.trim().toUpperCase();
+    final daysStr = _selectedMeditationDays.isNotEmpty ? _selectedMeditationDays.join(', ') : null;
 
     final centerToSave = CenterModel(
       id: widget.initialCenter?.id ?? '',
+      code: codeVal,
       name: _nameController.text.trim(),
       district: effectiveDistrict,
+      districtId: widget.initialCenter?.districtId,
       block: _blockController.text.trim().isEmpty ? null : _blockController.text.trim(),
       villageOrCity: _villageController.text.trim().isEmpty ? null : _villageController.text.trim(),
       address: _addressController.text.trim().isEmpty ? null : _addressController.text.trim(),
+      pinCode: _pinCodeController.text.trim().isEmpty ? null : _pinCodeController.text.trim(),
+      contactPerson: _contactPersonController.text.trim().isEmpty ? null : _contactPersonController.text.trim(),
+      contactNumber: _contactNumberController.text.trim().isEmpty ? null : _contactNumberController.text.trim(),
+      email: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
+      openingTime: _openingTimeController.text.trim().isEmpty ? null : _openingTimeController.text.trim(),
+      closingTime: _closingTimeController.text.trim().isEmpty ? null : _closingTimeController.text.trim(),
+      regularMeditationDays: daysStr,
+      latitude: lat,
+      longitude: lng,
+      description: _descriptionController.text.trim().isEmpty ? null : _descriptionController.text.trim(),
       mapUrl: _mapUrlController.text.trim().isEmpty ? null : _mapUrlController.text.trim(),
       centerType: _selectedCenterType,
       seatingCapacity: capacity,
@@ -214,6 +285,7 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
       status: _selectedStatus,
       notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
       inchargeId: widget.initialCenter?.inchargeId,
+      inchargeName: widget.initialCenter?.inchargeName,
     );
 
     try {
@@ -363,11 +435,6 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
         item.uploadState = PhotoUploadState.failed;
         item.error = e.toString().replaceAll('Exception: ', '');
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Retry failed: ${item.error}')),
-        );
-      }
     }
   }
 
@@ -376,11 +443,10 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
     final userProfileAsync = ref.watch(currentUserProfileProvider);
     final currentUser = userProfileAsync.valueOrNull;
     final userRole = currentUser?.role ?? UserRole.volunteerMaster;
-    final myDistrict = currentUser?.assignedDistrict;
     final isDemo = ref.watch(isDemoModeProvider);
+    final myDistrict = currentUser?.assignedDistrict;
 
-    // Permission check:
-    // Volunteers cannot add or edit centers.
+    // Volunteers cannot access this form
     if (userRole == UserRole.volunteerMaster) {
       return AppScaffold(
         title: 'Access Restricted',
@@ -399,6 +465,40 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
                 const SizedBox(height: 8),
                 const Text(
                   'Only District Coordinators and State Admins can register or modify Dhyana Kendras.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 24),
+                AppButton(
+                  label: 'Back to Centers',
+                  onPressed: () => context.go(RoutePaths.centers),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Pending District Coordinator cannot access this form before State Admin approval
+    if (userRole == UserRole.districtCoordinator && (currentUser?.isPendingApproval == true || currentUser?.isApproved == false)) {
+      return AppScaffold(
+        title: 'Access Restricted',
+        child: Center(
+          child: Padding(
+            padding: AppDimensions.screenPadding,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.hourglass_top_rounded, size: 64, color: AppColors.alertWarning),
+                const SizedBox(height: 16),
+                const Text(
+                  'District Coordinator Application Pending',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Your District Coordinator application is currently awaiting State Admin approval. Kendra registration privileges will unlock once your application is approved.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.textSecondary),
                 ),
@@ -448,9 +548,12 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
       );
     }
 
-    // If District Coordinator, lock district to their assigned district
-    final isDistrictLocked = userRole == UserRole.districtCoordinator && myDistrict != null;
-    if (isDistrictLocked && _selectedDistrict != myDistrict) {
+    // Role-based field restrictions:
+    // Centre In-charge cannot change district, status, or center code
+    final isCenterInchargeEditing = _isEditing && userRole == UserRole.centerInCharge;
+    final isDistrictLocked = (userRole == UserRole.districtCoordinator && myDistrict != null) || isCenterInchargeEditing;
+
+    if (userRole == UserRole.districtCoordinator && myDistrict != null && _selectedDistrict != myDistrict) {
       _selectedDistrict = myDistrict;
     }
 
@@ -485,6 +588,30 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
                 ),
               ),
 
+            // Incharge lock notice
+            if (isCenterInchargeEditing)
+              Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.blue.shade200),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.lock, size: 18, color: Colors.blue),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'As Centre In-charge, you may edit address, timings, seating capacity, contact details, and photos. District, status, and center code are managed by your District Lead.',
+                        style: TextStyle(fontSize: 12, color: Colors.blueGrey),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
             // Error display banner
             if (_errorMessage != null)
               Container(
@@ -513,7 +640,7 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
             ),
             const SizedBox(height: 12),
 
-            // [CUSTOMIZE HERE] Center Name Field
+            // Kendra Name Field
             TextFormField(
               controller: _nameController,
               decoration: const InputDecoration(
@@ -530,7 +657,41 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
             ),
             const SizedBox(height: 14),
 
-            // [CUSTOMIZE HERE] District Selector
+            // Center Unique Code Field
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _codeController,
+                    enabled: !isCenterInchargeEditing,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: InputDecoration(
+                      labelText: 'Center Code (e.g. KHO-001) *',
+                      hintText: 'Unique identifier',
+                      prefixIcon: const Icon(Icons.tag),
+                      suffixIcon: isCenterInchargeEditing ? const Icon(Icons.lock, size: 16) : null,
+                    ),
+                    validator: (v) {
+                      if (v != null && v.trim().isNotEmpty && v.trim().length < 3) {
+                        return 'Code should be at least 3 characters';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+                if (!isCenterInchargeEditing) ...[
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.auto_awesome, size: 16),
+                    label: const Text('Auto'),
+                    onPressed: _autoGenerateCode,
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // District Selector
             DropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: _selectedDistrict,
@@ -538,7 +699,7 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
                 labelText: 'Odisha District *',
                 prefixIcon: const Icon(Icons.location_city_outlined),
                 helperText: isDistrictLocked
-                    ? 'Locked to your assigned district as District Coordinator'
+                    ? (isCenterInchargeEditing ? 'Locked to assigned center district' : 'Locked to your assigned district')
                     : 'Select from 30 Odisha districts',
               ),
               items: AppConstants.odishaDistricts.map((d) {
@@ -548,14 +709,19 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
                 );
               }).toList(),
               onChanged: isDistrictLocked
-                  ? null // Disabled if locked to coordinator's district
+                  ? null
                   : (v) {
-                      if (v != null) setState(() => _selectedDistrict = v);
+                      if (v != null) {
+                        setState(() => _selectedDistrict = v);
+                        if (!_isEditing && _codeController.text.isEmpty) {
+                          _autoGenerateCode();
+                        }
+                      }
                     },
             ),
             const SizedBox(height: 14),
 
-            // [CUSTOMIZE HERE] Center Type
+            // Center Type
             DropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: _selectedCenterType,
@@ -618,23 +784,162 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
             ),
             const SizedBox(height: 14),
 
-            TextFormField(
-              controller: _mapUrlController,
-              decoration: const InputDecoration(
-                labelText: 'Google Maps Link',
-                hintText: 'https://maps.google.com/?q=...',
-                prefixIcon: Icon(Icons.map_outlined),
-                helperText: 'Enables coordinators and meditators to navigate via Google Maps',
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _pinCodeController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'PIN Code',
+                      hintText: 'e.g. 751024',
+                      prefixIcon: Icon(Icons.pin_drop_outlined),
+                    ),
+                    validator: (v) {
+                      if (v != null && v.trim().isNotEmpty) {
+                        final clean = v.trim().replaceAll(RegExp(r'\D'), '');
+                        if (clean.length != 6) return 'PIN must be 6 digits';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _mapUrlController,
+                    decoration: const InputDecoration(
+                      labelText: 'Google Maps Link',
+                      hintText: 'https://maps.google.com/?q=...',
+                      prefixIcon: Icon(Icons.map_outlined),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _latController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Latitude',
+                      hintText: 'e.g. 20.2961',
+                      prefixIcon: Icon(Icons.my_location),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _lngController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Longitude',
+                      hintText: 'e.g. 85.8245',
+                      prefixIcon: Icon(Icons.location_searching),
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 24),
 
-            // Section 3: Operations & Timings
+            // Section 3: Contact Details
             const Text(
-              '3. Operations & Daily Sadhana (ସମୟ ଏବଂ ସାଧନା)',
+              '3. Contact Person & Helpline (ଯୋଗାଯୋଗ)',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.saffronPrimary),
             ),
             const SizedBox(height: 12),
+
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _contactPersonController,
+                    decoration: const InputDecoration(
+                      labelText: 'Contact Person',
+                      hintText: 'e.g. Master Ramesh',
+                      prefixIcon: Icon(Icons.person_outline),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _contactNumberController,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Contact Phone',
+                      hintText: '10-digit mobile',
+                      prefixIcon: Icon(Icons.phone),
+                    ),
+                    validator: (v) {
+                      if (v != null && v.trim().isNotEmpty) {
+                        final clean = v.trim().replaceAll(RegExp(r'\D'), '');
+                        if (clean.length < 10) return 'Enter 10-digit phone';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            TextFormField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Official Center Email',
+                hintText: 'e.g. patia.kendra@pssmo.org',
+                prefixIcon: Icon(Icons.email_outlined),
+              ),
+              validator: (v) {
+                if (v != null && v.trim().isNotEmpty) {
+                  if (!v.contains('@') || !v.contains('.')) return 'Enter a valid email';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 24),
+
+            // Section 4: Operations, Hours & Timings
+            const Text(
+              '4. Operations, Hours & Daily Sadhana (ସମୟ ଏବଂ ସାଧନା)',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.saffronPrimary),
+            ),
+            const SizedBox(height: 12),
+
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _openingTimeController,
+                    decoration: const InputDecoration(
+                      labelText: 'Opening Time',
+                      hintText: '06:00 AM',
+                      prefixIcon: Icon(Icons.access_time),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _closingTimeController,
+                    decoration: const InputDecoration(
+                      labelText: 'Closing Time',
+                      hintText: '08:00 PM',
+                      prefixIcon: Icon(Icons.access_time_filled),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
 
             Row(
               children: [
@@ -659,9 +964,10 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
                   child: DropdownButtonFormField<String>(
                     isExpanded: true,
                     initialValue: _selectedStatus,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Status *',
-                      prefixIcon: Icon(Icons.toggle_on_outlined),
+                      prefixIcon: const Icon(Icons.toggle_on_outlined),
+                      suffixIcon: isCenterInchargeEditing ? const Icon(Icons.lock, size: 16) : null,
                     ),
                     items: AppConstants.centerStatuses.map((s) {
                       return DropdownMenuItem<String>(
@@ -669,9 +975,11 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
                         child: Text(AppConstants.statusLabel(s), style: const TextStyle(fontSize: 13)),
                       );
                     }).toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => _selectedStatus = v);
-                    },
+                    onChanged: isCenterInchargeEditing
+                        ? null
+                        : (v) {
+                            if (v != null) setState(() => _selectedStatus = v);
+                          },
                   ),
                 ),
               ],
@@ -688,6 +996,54 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
             ),
             const SizedBox(height: 14),
 
+            // Regular Meditation Days
+            const Text(
+              'Regular Meditation Days (ନିୟମିତ ଧ୍ୟାନ ବାର):',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: _weekDays.map((day) {
+                final isSelected = _selectedMeditationDays.contains(day);
+                return FilterChip(
+                  label: Text(day),
+                  selected: isSelected,
+                  onSelected: (sel) {
+                    setState(() {
+                      if (day == 'Daily') {
+                        if (sel) {
+                          _selectedMeditationDays = ['Daily'];
+                        } else {
+                          _selectedMeditationDays.remove('Daily');
+                        }
+                      } else {
+                        _selectedMeditationDays.remove('Daily');
+                        if (sel) {
+                          _selectedMeditationDays.add(day);
+                        } else {
+                          _selectedMeditationDays.remove(day);
+                        }
+                      }
+                    });
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 14),
+
+            TextFormField(
+              controller: _descriptionController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Center Description (ବର୍ଣ୍ଣନା)',
+                hintText: 'Overview of facilities, meditation halls, and activities...',
+                prefixIcon: Icon(Icons.description_outlined),
+              ),
+            ),
+            const SizedBox(height: 14),
+
             TextFormField(
               controller: _notesController,
               maxLines: 3,
@@ -699,7 +1055,7 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
             ),
             const SizedBox(height: 24),
 
-            // Section 4: Kendra Photos & Gallery
+            // Section 5: Kendra Photos & Gallery
             MultiPhotoPickerWidget(
               maxPhotos: AppConstants.maxCenterPhotos,
               bucket: AppConstants.centerPhotosBucket,

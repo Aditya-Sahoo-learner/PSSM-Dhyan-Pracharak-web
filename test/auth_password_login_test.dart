@@ -182,10 +182,10 @@ void main() {
       expect(find.widgetWithText(TextField, 'Full Name (ପୂର୍ଣ୍ଣ ନାମ)'), findsOneWidget);
       expect(find.widgetWithText(TextField, 'Password (Minimum 8 characters)'), findsOneWidget);
       expect(find.widgetWithText(TextField, 'Confirm Password'), findsOneWidget);
-      expect(find.text('Create Account'), findsOneWidget);
+      expect(find.textContaining('Register as Master / Volunteer'), findsOneWidget);
 
-      // Security notice regarding unapproved access is shown
-      expect(find.textContaining('Security Notice: New accounts start in an unapproved state'), findsOneWidget);
+      // Security notice regarding approval is shown
+      expect(find.textContaining('State Admin activation'), findsOneWidget);
     });
 
     testWidgets('UnapprovedAccessScreen renders configurable support contacts from AppConstants', (tester) async {

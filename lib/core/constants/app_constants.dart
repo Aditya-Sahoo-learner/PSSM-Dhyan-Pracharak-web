@@ -190,6 +190,10 @@ abstract class AppConstants {
   // Categories of meditation centers across Odisha.
   // Safe to add, rename, or reorder inside the list:
   static const List<String> centerTypes = [
+    'Permanent Meditation Center',
+    'Temporary Meditation Center',
+    'Community Meditation Space',
+    'Other',
     'Pyramid Kendra',
     'Dhyana Kendra',
     'Home Dhyana Kendra',

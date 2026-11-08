@@ -40,6 +40,14 @@ abstract class RoutePaths {
   static const String admin = '/admin'; // State Admin approval queue
   static const String adminUsers = '/admin/users'; // State Admin user management & coordinator onboarding
   static const String adminApplications = '/admin/applications'; // Core-team public applications review
+  static const String adminDistrictLeads = '/admin/district-leads'; // State Admin District Lead management console
+  static const String districtLeadStatus = '/district-lead/status'; // Candidate application status tracking page
+
+  // District Management (Phase 2.1)
+  static const String districts = '/districts'; // Districts directory & coordination
+  static const String districtDetail = '/districts/detail'; // District detail & centers
+  static const String addDistrict = '/districts/new'; // Register district (State Admin)
+  static const String editDistrict = '/districts/edit'; // Edit district details
 
   // Phase 8: Materials & Distribution Management
   static const String materials = '/materials'; // Materials & literature catalogue

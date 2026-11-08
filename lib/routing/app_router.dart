@@ -24,9 +24,11 @@ import 'package:go_router/go_router.dart';
 import '../config/env.dart';
 import '../core/constants/app_constants.dart';
 import '../features/admin/presentation/admin_applications_screen.dart';
+import '../features/admin/presentation/admin_district_leads_screen.dart';
 import '../features/admin/presentation/admin_screen.dart';
 import '../features/admin/presentation/admin_users_screen.dart';
 import '../features/auth/presentation/access_restricted_screen.dart';
+import '../features/auth/presentation/district_lead_status_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/unapproved_access_screen.dart';
 import '../features/public/presentation/join_pssm_screen.dart';
@@ -34,6 +36,9 @@ import '../features/centers/presentation/center_detail_screen.dart';
 import '../features/centers/presentation/center_form_screen.dart';
 import '../features/centers/presentation/centers_screen.dart';
 import '../features/dashboard/presentation/dashboard_screen.dart';
+import '../features/districts/presentation/district_detail_screen.dart';
+import '../features/districts/presentation/district_form_screen.dart';
+import '../features/districts/presentation/districts_screen.dart';
 import '../features/events/presentation/event_detail_screen.dart';
 import '../features/events/presentation/event_form_screen.dart';
 import '../features/events/presentation/events_screen.dart';
@@ -51,6 +56,7 @@ import '../features/materials/presentation/material_requests_screen.dart';
 import '../features/materials/presentation/material_transactions_screen.dart';
 import '../models/app_user.dart';
 import '../models/center_model.dart';
+import '../models/district_model.dart';
 import '../models/event_model.dart';
 import '../models/material_model.dart';
 import '../models/prachar_report_model.dart';
@@ -67,6 +73,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final isSplash = state.uri.path == RoutePaths.splash;
       final isLogin = state.uri.path == RoutePaths.login;
       final isUnapproved = state.uri.path == RoutePaths.unapproved;
+      final isDistrictLeadStatus = state.uri.path == RoutePaths.districtLeadStatus;
       final isJoin = state.uri.path == RoutePaths.join;
       final isRestricted = state.uri.path == RoutePaths.restricted;
       final isConfigMissing = state.uri.path == RoutePaths.configMissing;
@@ -104,16 +111,34 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final profileAsync = ref.read(currentUserProfileProvider);
           final profile = profileAsync.valueOrNull;
 
-          // If the profile has loaded and the coordinator is NOT approved:
+          // If the profile has loaded and the user is NOT approved:
           if (profile != null && !profile.isApproved) {
-            if (!isUnapproved) {
-              return RoutePaths.unapproved;
+            // First-Time District Coordinator Access:
+            // Pending District Coordinators are allowed to access basic features (Dashboard,
+            // Centers, Events, Prachar, Profile, ID Card). They are not trapped on status screen.
+            if (profile.isPendingDistrictCoordinator) {
+              if (isLogin) {
+                return RoutePaths.dashboard;
+              }
+              // Allow them to continue to basic screens uninterrupted
+            } else if (profile.isRejected) {
+              // Rejected coordinators are shown their rejection status and reason
+              if (!isDistrictLeadStatus) {
+                return RoutePaths.districtLeadStatus;
+              }
+              return null;
+            } else {
+              if (!isUnapproved) {
+                return RoutePaths.unapproved;
+              }
+              return null; // Keep unapproved non-coordinators on unapproved screen
             }
-            return null; // Keep them on the unapproved access screen
           }
 
           // If an approved coordinator visits the login or unapproved screen, take them to dashboard:
-          if (profile != null && profile.isApproved && (isLogin || isUnapproved)) {
+          if (profile != null &&
+              profile.isApproved &&
+              (isLogin || isUnapproved)) {
             return RoutePaths.dashboard;
           }
         }
@@ -124,7 +149,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final profileAsync = ref.read(currentUserProfileProvider);
           final profile = profileAsync.valueOrNull;
           if (profile != null) {
-            return profile.isApproved ? RoutePaths.dashboard : RoutePaths.unapproved;
+            if (profile.isApproved || profile.isPendingDistrictCoordinator) {
+              return RoutePaths.dashboard;
+            }
+            if (profile.isRejected) {
+              return RoutePaths.districtLeadStatus;
+            }
+            return RoutePaths.unapproved;
           }
           // Profile is still loading; do not prematurely redirect to dashboard
           return null;
@@ -150,11 +181,37 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           if (!canViewApps) {
             return RoutePaths.restricted;
           }
+        } else if (state.uri.path == RoutePaths.adminDistrictLeads) {
+          // District Lead Management console is exclusively for State Administrator
+          if (!profile.isStateAdmin) {
+            return RoutePaths.restricted;
+          }
         } else {
           // General admin routes (/admin, /admin/users) require State Administrator role
           if (!profile.isStateAdmin) {
             return RoutePaths.restricted;
           }
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Role-based Route Protection for District Management (Phase 2.1):
+      // - /districts/new requires State Administrator role.
+      // - /districts/edit requires State Admin or District Lead role.
+      // -----------------------------------------------------------------------
+      if (state.uri.path == RoutePaths.addDistrict) {
+        final profileAsync = ref.read(currentUserProfileProvider);
+        final profile = profileAsync.valueOrNull;
+        if (profile == null || !profile.isApproved || !profile.isStateAdmin) {
+          return RoutePaths.restricted;
+        }
+      } else if (state.uri.path == RoutePaths.editDistrict) {
+        final profileAsync = ref.read(currentUserProfileProvider);
+        final profile = profileAsync.valueOrNull;
+        if (profile == null ||
+            !profile.isApproved ||
+            (!profile.isStateAdmin && !profile.isDistrictCoordinator)) {
+          return RoutePaths.restricted;
         }
       }
 
@@ -196,6 +253,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.unapproved,
         builder: (context, state) => const UnapprovedAccessScreen(),
+      ),
+
+      // 2a-2. District Lead Application Status Screen
+      GoRoute(
+        path: RoutePaths.districtLeadStatus,
+        builder: (context, state) => const DistrictLeadStatusScreen(),
       ),
 
       // 2b. Public "Join PSSM Odisha" Screen (No sign-in required)
@@ -248,6 +311,35 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => CenterDetailScreen(
           center: state.extra as CenterModel?,
           centerId: state.uri.queryParameters['centerId'],
+        ),
+      ),
+
+      // 4d. Districts Directory & Management (Phase 2.1)
+      GoRoute(
+        path: RoutePaths.districts,
+        builder: (context, state) => const DistrictsScreen(),
+      ),
+
+      // 4e. District Details & Associated Centers
+      GoRoute(
+        path: RoutePaths.districtDetail,
+        builder: (context, state) => DistrictDetailScreen(
+          district: state.extra as DistrictModel?,
+          districtId: state.uri.queryParameters['districtId'],
+        ),
+      ),
+
+      // 4f. Add New District (State Admin)
+      GoRoute(
+        path: RoutePaths.addDistrict,
+        builder: (context, state) => const DistrictFormScreen(),
+      ),
+
+      // 4g. Edit District (State Admin & District Lead)
+      GoRoute(
+        path: RoutePaths.editDistrict,
+        builder: (context, state) => DistrictFormScreen(
+          initialDistrict: state.extra as DistrictModel?,
         ),
       ),
 
@@ -337,6 +429,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.adminApplications,
         builder: (context, state) => const AdminApplicationsScreen(),
+      ),
+
+      // 8c. State Admin District Lead Management Console
+      GoRoute(
+        path: RoutePaths.adminDistrictLeads,
+        builder: (context, state) => const AdminDistrictLeadsScreen(),
       ),
 
       // 9. Materials, Literature & Distribution Management (Phase 8)

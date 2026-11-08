@@ -25,6 +25,10 @@ enum UserRole {
   centerInCharge,
   volunteerMaster;
 
+  static const UserRole centerIncharge = UserRole.centerInCharge;
+  static const UserRole masterVolunteer = UserRole.volunteerMaster;
+  static const UserRole districtLead = UserRole.districtCoordinator;
+
   // ---------------------------------------------------------------------------
   // [CUSTOMIZE HERE] English Display Names
   // ---------------------------------------------------------------------------
@@ -36,9 +40,9 @@ enum UserRole {
       case UserRole.districtCoordinator:
         return 'District Coordinator';
       case UserRole.centerInCharge:
-        return 'Center In-Charge';
+        return 'Center In-charge';
       case UserRole.volunteerMaster:
-        return 'Master / Volunteer';
+        return 'Volunteer / Master';
     }
   }
 
@@ -114,12 +118,19 @@ enum UserRole {
         return UserRole.stateAdmin;
       case 'district_coordinator':
       case 'districtcoordinator':
+      case 'district_lead':
+      case 'districtlead':
       case 'coordinator':
+      case 'lead':
         return UserRole.districtCoordinator;
       case 'center_incharge':
       case 'center_in_charge':
+      case 'centre_incharge':
+      case 'centre_in_charge':
       case 'centerincharge':
+      case 'centreincharge':
       case 'center_head':
+      case 'centre_head':
         return UserRole.centerInCharge;
       case 'master_volunteer':
       case 'volunteer':

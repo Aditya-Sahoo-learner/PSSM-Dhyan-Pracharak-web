@@ -54,6 +54,7 @@ abstract class AppColors {
   // ---------------------------------------------------------------------------
   // Used for Kendra status (active/pending), approvals, and positive milestones.
   static const Color meditationGreen = Color(0xFF2E7D32); // Forest green for approved & active Kendras
+  static const Color meditationGreenDark = Color(0xFF1B5E20); // Deep forest green for high contrast text
   static const Color meditationGreenContainer = Color(0xFFD4ECD5); // Light green background for success pills
   static const Color onMeditationGreen = Color(0xFF0F3813); // Deep green text
 

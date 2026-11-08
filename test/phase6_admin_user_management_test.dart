@@ -38,6 +38,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dhyanajoga/core/errors/failure.dart';
 import 'package:dhyanajoga/features/admin/presentation/admin_users_screen.dart';
 import 'package:dhyanajoga/features/auth/presentation/unapproved_access_screen.dart';
+import 'package:dhyanajoga/models/admin_audit_log_model.dart';
 import 'package:dhyanajoga/models/app_user.dart';
 import 'package:dhyanajoga/models/user_role.dart';
 import 'package:dhyanajoga/services/admin_user_service.dart';
@@ -340,7 +341,7 @@ void main() {
 
       // Verify audit log recorded
       final auditLogs = await service.fetchAuditLogs();
-      expect(auditLogs.any((l) => l.actionType == 'coordinator_invited' && l.targetUserName == 'Subhashree Mohapatra'), isTrue);
+      expect(auditLogs.any((AdminAuditLogModel l) => l.actionType == 'coordinator_invited' && l.targetUserName == 'Subhashree Mohapatra'), isTrue);
     });
 
     test('Duplicate email validation blocks re-inviting an already registered coordinator', () async {
@@ -390,7 +391,7 @@ void main() {
 
       // Audit trail check
       final auditLogs = await service.fetchAuditLogs();
-      expect(auditLogs.any((l) => l.actionType == 'invitation_revoked'), isTrue);
+      expect(auditLogs.any((AdminAuditLogModel l) => l.actionType == 'invitation_revoked'), isTrue);
     });
   });
 
@@ -409,7 +410,12 @@ void main() {
       expect(find.byType(TabBar), findsNothing);
     });
 
-    testWidgets('State Admin visiting AdminUsersScreen sees 3 tabs and Invite button', (tester) async {
+    testWidgets('State Admin visiting AdminUsersScreen sees 5 tabs and action buttons', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       await tester.pumpWidget(
         createTestWidget(
           user: stateAdminUser,
@@ -418,15 +424,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Users & Roles'), findsOneWidget);
-      expect(find.text('Invitations'), findsOneWidget);
-      expect(find.text('Security Audit Log'), findsOneWidget);
-      expect(find.text('Invite Coordinator'), findsOneWidget);
+      expect(find.widgetWithText(Tab, 'All Users (ସମସ୍ତ)'), findsOneWidget);
+      expect(find.widgetWithText(Tab, 'Pending Approvals (ଅନୁମୋଦନ)'), findsOneWidget);
+      expect(find.widgetWithText(Tab, 'Active Users (ସକ୍ରିୟ)'), findsOneWidget);
+      expect(find.widgetWithText(Tab, 'Suspended (ସ୍ଥଗିତ)'), findsOneWidget);
+      expect(find.widgetWithText(Tab, 'Rejected (ଅଗ୍ରାହ୍ୟ)'), findsOneWidget);
 
       // Verify user cards render in first tab
       expect(find.text('Dr. Ramesh Jena'), findsOneWidget);
-      expect(find.text('PSSM State Administrator'), findsOneWidget);
-      expect(find.text('Edit Role'), findsWidgets);
+      expect(find.text('CHANGE ROLE'), findsWidgets);
     });
   });
 

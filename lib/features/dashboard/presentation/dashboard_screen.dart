@@ -36,6 +36,7 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../models/user_role.dart';
 import '../../../routing/route_paths.dart';
 import '../../../services/auth_service.dart';
+import '../../../services/district_lead_service.dart';
 import '../../../services/materials_service.dart';
 import '../../../services/prachar_service.dart';
 import '../../../shared/widgets/app_button.dart';
@@ -66,6 +67,11 @@ class DashboardScreen extends ConsumerWidget {
           awaitingReviewCount: 0,
         );
 
+    // Pending District Lead applications count for State Admin
+    final pendingDistrictLeadsCount = isStateAdmin
+        ? (ref.watch(pendingDistrictLeadAppsCountProvider).valueOrNull ?? 0)
+        : 0;
+
     // Low-stock counter is strictly watched only when Phase 8 module is enabled
     final lowStockCount = AppConstants.materialsModuleEnabled
         ? (ref.watch(lowStockCountProvider).valueOrNull ?? 0)
@@ -78,6 +84,9 @@ class DashboardScreen extends ConsumerWidget {
       child: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(pracharStatsProvider);
+          if (isStateAdmin) {
+            ref.invalidate(pendingDistrictLeadAppsCountProvider);
+          }
           if (AppConstants.materialsModuleEnabled) {
             ref.invalidate(lowStockCountProvider);
           }
@@ -147,6 +156,150 @@ class DashboardScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 12),
+
+            // -------------------------------------------------------------------
+            // First-Time Pending District Coordinator Access Banner & Status Card
+            // -------------------------------------------------------------------
+            if (user?.isPendingDistrictCoordinator == true) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.amber.shade400, width: 1.5),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.hourglass_top_rounded, color: Colors.amber.shade900, size: 24),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Application Pending State Admin Approval',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.amber.shade900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Your District Coordinator application is awaiting State Admin approval. You can use basic PSSM features while your application is being reviewed. District management permissions will become available after approval.',
+                      style: TextStyle(fontSize: 13, color: Colors.brown.shade900, height: 1.4),
+                    ),
+                  ],
+                ),
+              ),
+              Card(
+                color: AppColors.surfaceLight,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: AppColors.outlineVariant),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(14.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Application Details (ଆବେଦନ ବିବରଣୀ)',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Icon(Icons.location_on_outlined, size: 16, color: AppColors.textSecondary),
+                          const SizedBox(width: 6),
+                          Text('Requested District: $userDistrict', style: const TextStyle(fontSize: 13)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Row(
+                        children: [
+                          Icon(Icons.info_outline, size: 16, color: Colors.amber),
+                          SizedBox(width: 6),
+                          Text(
+                            'Status: PENDING_APPROVAL',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.amber),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.history_edu, size: 16),
+                          label: const Text('Track Application Status'),
+                          onPressed: () => context.go(RoutePaths.districtLeadStatus),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            // -------------------------------------------------------------------
+            // State Admin "Pending District Leads" Alert Card
+            // -------------------------------------------------------------------
+            if (isStateAdmin && pendingDistrictLeadsCount > 0) ...[
+              Card(
+                color: const Color(0xFFFFF3E0),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: AppColors.saffronPrimary, width: 1.2),
+                ),
+                child: InkWell(
+                  onTap: () => context.go(RoutePaths.adminDistrictLeads),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14.0),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: const BoxDecoration(
+                            color: AppColors.saffronContainer,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.verified_user_rounded, color: AppColors.saffronPrimary, size: 24),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$pendingDistrictLeadsCount District Lead Application(s) Pending Review',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.saffronDark,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                'Tap to open the District Lead Console, assign districts, and activate leads.',
+                                style: TextStyle(fontSize: 12, color: Colors.brown),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.saffronDark),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
 
             // -------------------------------------------------------------------
             // State Admin "Awaiting Review" Alert Card
@@ -320,60 +473,9 @@ class DashboardScreen extends ConsumerWidget {
             const SizedBox(height: 16),
 
             // -------------------------------------------------------------------
-            // [CUSTOMIZE HERE] Quick Operations Section
+            // Role-Specific Operations & Services Section
             // -------------------------------------------------------------------
-            const Text(
-              'Quick Operations (ଦ୍ରୁତ କାର୍ଯ୍ୟ)',
-              style: TextStyle(
-                fontSize: 16.0,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-
-            Row(
-              children: [
-                Expanded(
-                  child: AppButton(
-                    label: 'Log Prachar',
-                    icon: Icons.add_chart,
-                    onPressed: () => context.go(RoutePaths.addPrachar),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: AppButton(
-                    label: 'Plan Event',
-                    icon: Icons.event_available,
-                    isOutlined: true,
-                    onPressed: () => context.go(RoutePaths.addEvent),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: AppButton(
-                    label: 'Kendras Directory',
-                    icon: Icons.temple_buddhist,
-                    isOutlined: true,
-                    onPressed: () => context.go(RoutePaths.centers),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: AppButton(
-                    label: 'Calendar',
-                    icon: Icons.calendar_month,
-                    isOutlined: true,
-                    onPressed: () => context.go(RoutePaths.events),
-                  ),
-                ),
-              ],
-            ),
+            _buildRoleSpecificOperations(context, userRole, isStateAdmin, userDistrict, user),
             if (AppConstants.materialsModuleEnabled) ...[
               const SizedBox(height: 8),
               Row(
@@ -444,6 +546,373 @@ class DashboardScreen extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+
+  /// Builds tailored operation buttons and service links depending on the user's role
+  Widget _buildRoleSpecificOperations(
+    BuildContext context,
+    UserRole role,
+    bool isStateAdmin,
+    String district, [
+    dynamic user,
+  ]) {
+    if (isStateAdmin) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'State Administrator Operations (ରାଜ୍ୟ ପ୍ରଶାସକ କାର୍ଯ୍ୟ)',
+            style: TextStyle(
+              fontSize: 16.0,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Districts Hub',
+                  icon: Icons.map,
+                  onPressed: () => context.go(RoutePaths.districts),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'District Leads',
+                  icon: Icons.verified_user,
+                  onPressed: () => context.go(RoutePaths.adminDistrictLeads),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Kendras Directory',
+                  icon: Icons.temple_buddhist,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.centers),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'Review Queue',
+                  icon: Icons.rate_review,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.admin),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Log Prachar',
+                  icon: Icons.add_chart,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.addPrachar),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'Plan Event',
+                  icon: Icons.event_available,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.addEvent),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Manage Users',
+                  icon: Icons.manage_accounts,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.adminUsers),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'Public Inquiries',
+                  icon: Icons.inbox,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.adminApplications),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    // Pending District Coordinator: basic operational features without administrative controls
+    if (role == UserRole.districtCoordinator && (user?.isPendingDistrictCoordinator == true)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Basic Features & Outreach (ମୌଳିକ ସେବା)',
+            style: TextStyle(
+              fontSize: 16.0,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Kendras Directory',
+                  icon: Icons.temple_buddhist,
+                  onPressed: () => context.go(RoutePaths.centers),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'Events Directory',
+                  icon: Icons.event,
+                  onPressed: () => context.go(RoutePaths.events),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Log Prachar',
+                  icon: Icons.add_chart,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.addPrachar),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'My Profile',
+                  icon: Icons.person_outline,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.profile),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    if (role == UserRole.districtCoordinator) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'District Lead Operations ($district)',
+            style: const TextStyle(
+              fontSize: 16.0,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'My District',
+                  icon: Icons.map,
+                  onPressed: () => context.go(RoutePaths.districts),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'District Kendras',
+                  icon: Icons.temple_buddhist,
+                  onPressed: () => context.go(RoutePaths.centers),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Log Prachar',
+                  icon: Icons.add_chart,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.addPrachar),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'Plan Event',
+                  icon: Icons.event_available,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.addEvent),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Add Kendra',
+                  icon: Icons.add_business,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.addCenter),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'Masters Directory',
+                  icon: Icons.people,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.people),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    if (role == UserRole.centerIncharge) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Centre In-Charge Operations (କେନ୍ଦ୍ର ଦାୟିତ୍ୱ)',
+            style: TextStyle(
+              fontSize: 16.0,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Log Kendra Prachar',
+                  icon: Icons.add_chart,
+                  onPressed: () => context.go(RoutePaths.addPrachar),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'Plan Kendra Event',
+                  icon: Icons.event_available,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.addEvent),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Kendras Directory',
+                  icon: Icons.temple_buddhist,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.centers),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'My PSSM ID Card',
+                  icon: Icons.badge,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.idCard),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    // Default: Master / Volunteer
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Master & Volunteer Operations (ଧ୍ୟାନ ପ୍ରଚାରକ ସେବା)',
+          style: TextStyle(
+            fontSize: 16.0,
+            fontWeight: FontWeight.bold,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: 'Log Prachar Report',
+                icon: Icons.campaign,
+                onPressed: () => context.go(RoutePaths.addPrachar),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: AppButton(
+                label: 'Browse Kendras',
+                icon: Icons.temple_buddhist,
+                isOutlined: true,
+                onPressed: () => context.go(RoutePaths.centers),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: 'Districts Hub',
+                icon: Icons.map,
+                isOutlined: true,
+                onPressed: () => context.go(RoutePaths.districts),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: AppButton(
+                label: 'Meditation Events',
+                icon: Icons.calendar_month,
+                isOutlined: true,
+                onPressed: () => context.go(RoutePaths.events),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 

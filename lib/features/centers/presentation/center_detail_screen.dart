@@ -16,6 +16,7 @@ import '../../../services/auth_service.dart';
 import '../../../services/centers_service.dart';
 import '../../../shared/widgets/app_scaffold.dart';
 import '../../../shared/widgets/photo_gallery_widget.dart';
+import 'assign_incharge_dialog.dart';
 
 class CenterDetailScreen extends ConsumerWidget {
   final CenterModel? center;
@@ -42,9 +43,24 @@ class CenterDetailScreen extends ConsumerWidget {
     return false;
   }
 
+  bool _canAssignIncharge(CenterModel c, dynamic currentUser) {
+    if (currentUser == null) return false;
+    final role = currentUser.role as UserRole? ?? UserRole.volunteerMaster;
+    if (role == UserRole.stateAdmin) return true;
+    if (role == UserRole.districtCoordinator) {
+      if (currentUser.isApproved != true) return false;
+      return currentUser.assignedDistrict != null &&
+          currentUser.assignedDistrict.toString().toLowerCase() == c.district.toLowerCase();
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final effectiveCenter = center;
+    // If centerId was passed or we want fresh updates from provider:
+    final effectiveId = center?.id ?? centerId;
+    final liveCenterAsync = effectiveId != null ? ref.watch(centerDetailProvider(effectiveId)) : null;
+    final effectiveCenter = liveCenterAsync?.valueOrNull ?? center;
 
     if (effectiveCenter == null) {
       return AppScaffold(
@@ -70,7 +86,10 @@ class CenterDetailScreen extends ConsumerWidget {
     final userProfileAsync = ref.watch(currentUserProfileProvider);
     final currentUser = userProfileAsync.valueOrNull;
     final canEdit = _canEditCenter(effectiveCenter, currentUser);
+    final canAssign = _canAssignIncharge(effectiveCenter, currentUser);
+
     final photosAsync = ref.watch(centerPhotosProvider(effectiveCenter.id));
+    final assignmentsAsync = ref.watch(centerAssignmentsProvider(effectiveCenter.id));
 
     // Status styling
     Color statusColor;
@@ -111,6 +130,10 @@ class CenterDetailScreen extends ConsumerWidget {
       child: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(centerPhotosProvider(effectiveCenter.id));
+          ref.invalidate(centerAssignmentsProvider(effectiveCenter.id));
+          if (effectiveId != null) {
+            ref.invalidate(centerDetailProvider(effectiveId));
+          }
         },
         child: ListView(
           padding: AppDimensions.screenPadding,
@@ -139,9 +162,28 @@ class CenterDetailScreen extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                effectiveCenter.name,
-                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      effectiveCenter.name,
+                                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                                    ),
+                                  ),
+                                  if (effectiveCenter.code != null)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.saffronContainer,
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(color: AppColors.saffronPrimary.withValues(alpha: 0.3)),
+                                      ),
+                                      child: Text(
+                                        effectiveCenter.code!,
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.saffronDark),
+                                      ),
+                                    ),
+                                ],
                               ),
                               const SizedBox(height: 6),
                               Row(
@@ -178,14 +220,14 @@ class CenterDetailScreen extends ConsumerWidget {
                     ),
                     const Divider(height: 24),
 
-                    // District & Village
+                    // District, Block & Village
                     Row(
                       children: [
                         const Icon(Icons.location_on, size: 16, color: AppColors.saffronPrimary),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            '${effectiveCenter.villageOrCity != null ? '${effectiveCenter.villageOrCity}, ' : ''}${effectiveCenter.district}',
+                            '${effectiveCenter.villageOrCity != null ? '${effectiveCenter.villageOrCity}, ' : ''}${effectiveCenter.block != null ? '${effectiveCenter.block}, ' : ''}${effectiveCenter.district}${effectiveCenter.pinCode != null ? ' - ${effectiveCenter.pinCode}' : ''}',
                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                           ),
                         ),
@@ -203,21 +245,17 @@ class CenterDetailScreen extends ConsumerWidget {
                     ],
                     const SizedBox(height: 12),
 
-                    // Timings & Seating Capacity
+                    // Operating Hours & Days
                     Row(
                       children: [
+                        const Icon(Icons.schedule, size: 16, color: AppColors.saffronDark),
+                        const SizedBox(width: 8),
                         Expanded(
-                          child: Row(
-                            children: [
-                              const Icon(Icons.schedule, size: 16, color: AppColors.textSecondary),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  effectiveCenter.meditationTimings,
-                                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            effectiveCenter.openingTime != null && effectiveCenter.closingTime != null
+                                ? 'Hours: ${effectiveCenter.openingTime} - ${effectiveCenter.closingTime}'
+                                : 'Timings: ${effectiveCenter.meditationTimings}',
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textPrimary),
                           ),
                         ),
                         Row(
@@ -233,7 +271,46 @@ class CenterDetailScreen extends ConsumerWidget {
                       ],
                     ),
 
-                    if (effectiveCenter.notes != null && effectiveCenter.notes!.isNotEmpty) ...[
+                    if (effectiveCenter.regularMeditationDays?.isNotEmpty == true) ...[
+                      const SizedBox(height: 6),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 24.0),
+                        child: Text(
+                          'Meditation Days: ${effectiveCenter.regularMeditationDays}',
+                          style: const TextStyle(fontSize: 12, color: AppColors.meditationGreen, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+
+                    // Contact Person & Phone
+                    if (effectiveCenter.contactPerson != null || effectiveCenter.contactNumber != null || effectiveCenter.email != null) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          const Icon(Icons.contact_phone_outlined, size: 16, color: AppColors.meditationGreen),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Contact: ${effectiveCenter.contactPerson ?? 'Help Desk'}${effectiveCenter.contactNumber != null ? ' (${effectiveCenter.contactNumber})' : ''}',
+                              style: const TextStyle(fontSize: 12, color: AppColors.textPrimary),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (effectiveCenter.email != null) ...[
+                        const SizedBox(height: 4),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 24.0),
+                          child: Text(
+                            'Email: ${effectiveCenter.email}',
+                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                          ),
+                        ),
+                      ],
+                    ],
+
+                    // Description & Notes
+                    if (effectiveCenter.description != null && effectiveCenter.description!.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Container(
                         width: double.infinity,
@@ -243,8 +320,19 @@ class CenterDetailScreen extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          effectiveCenter.notes!,
-                          style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.textSecondary),
+                          effectiveCenter.description!,
+                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                      ),
+                    ],
+
+                    if (effectiveCenter.notes != null && effectiveCenter.notes!.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4.0),
+                        child: Text(
+                          'Note: ${effectiveCenter.notes!}',
+                          style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.textTertiary),
                         ),
                       ),
                     ],
@@ -269,7 +357,143 @@ class CenterDetailScreen extends ConsumerWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
+
+            // Centre In-Charge Section
+            Card(
+              elevation: 0.8,
+              child: Padding(
+                padding: AppDimensions.cardPadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.person_pin, size: 20, color: AppColors.saffronPrimary),
+                            SizedBox(width: 8),
+                            Text(
+                              'Centre In-Charge (କେନ୍ଦ୍ର ଦାୟିତ୍ୱଧାରୀ)',
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                            ),
+                          ],
+                        ),
+                        if (canAssign)
+                          TextButton.icon(
+                            icon: const Icon(Icons.manage_accounts, size: 16),
+                            label: Text(effectiveCenter.inchargeId != null ? 'Change In-Charge' : 'Assign In-Charge'),
+                            onPressed: () async {
+                              final updated = await AssignInchargeDialog.show(context, effectiveCenter);
+                              if (updated == true && effectiveId != null) {
+                                ref.invalidate(centerDetailProvider(effectiveId));
+                                ref.invalidate(centerAssignmentsProvider(effectiveCenter.id));
+                              }
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (effectiveCenter.inchargeName != null) ...[
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: AppColors.saffronPrimary,
+                            foregroundColor: Colors.white,
+                            child: Text(effectiveCenter.inchargeName![0].toUpperCase()),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  effectiveCenter.inchargeName!,
+                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                                ),
+                                const Text(
+                                  'Active Centre In-Charge',
+                                  style: TextStyle(fontSize: 12, color: AppColors.meditationGreen, fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.amber.shade300),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.info_outline, size: 20, color: Colors.amber.shade900),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'No Centre In-charge is currently assigned to this center.',
+                                style: TextStyle(fontSize: 12, color: Colors.brown),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Assignment History Accordion / Card
+            assignmentsAsync.when(
+              loading: () => const SizedBox.shrink(),
+              error: (_, __) => const SizedBox.shrink(),
+              data: (assignments) {
+                if (assignments.isEmpty) return const SizedBox.shrink();
+
+                return Card(
+                  elevation: 0.5,
+                  child: ExpansionTile(
+                    leading: const Icon(Icons.history_edu, color: AppColors.saffronDark),
+                    title: Text(
+                      'Assignment History (${assignments.length})',
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    ),
+                    children: assignments.map((a) {
+                      return ListTile(
+                        dense: true,
+                        leading: Icon(
+                          a.isActive ? Icons.check_circle : Icons.history,
+                          color: a.isActive ? AppColors.alertSuccess : AppColors.textTertiary,
+                          size: 18,
+                        ),
+                        title: Text(
+                          a.inchargeName ?? 'In-Charge ID: ${a.inchargeId}',
+                          style: TextStyle(
+                            fontWeight: a.isActive ? FontWeight.bold : FontWeight.normal,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Assigned: ${a.assignedAt.toLocal().toString().split(' ')[0]}'
+                          '${a.assignerName != null ? ' by ${a.assignerName}' : ''}'
+                          '${a.notes != null ? ' • ${a.notes}' : ''}',
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 16),
 
             // Photo Gallery Header
             Row(
@@ -337,4 +561,3 @@ class CenterDetailScreen extends ConsumerWidget {
     );
   }
 }
-

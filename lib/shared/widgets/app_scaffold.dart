@@ -346,6 +346,17 @@ class AppScaffold extends ConsumerWidget {
             },
           ),
 
+          // Menu Option: Districts (Phase 2.1)
+          ListTile(
+            leading: const Icon(Icons.map_outlined, color: AppColors.saffronPrimary),
+            title: const Text('Districts (ଜିଲ୍ଲା ସଂଯୋଜନା)'),
+            subtitle: const Text('30 districts & coordination'),
+            onTap: () {
+              Navigator.pop(context);
+              context.go(RoutePaths.districts);
+            },
+          ),
+
           // Menu Option: Prachar & Reports
           ListTile(
             leading: const Icon(Icons.campaign_outlined, color: AppColors.saffronPrimary),
@@ -465,6 +476,15 @@ class AppScaffold extends ConsumerWidget {
                 onTap: () {
                   Navigator.pop(context);
                   context.go(RoutePaths.adminUsers);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.verified_user_outlined, color: AppColors.saffronPrimary),
+                title: const Text('District Lead Management'),
+                subtitle: const Text('Approve, assign & verify District Leads'),
+                onTap: () {
+                  Navigator.pop(context);
+                  context.go(RoutePaths.adminDistrictLeads);
                 },
               ),
             ],

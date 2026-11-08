@@ -67,12 +67,13 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
   String _searchQuery = '';
   String _selectedDistrict = 'All Districts';
   UserRole? _selectedRoleFilter;
-  bool? _selectedActiveFilter;
+  AccountStatus? _selectedAccountStatusFilter;
+  AdminUsersSortBy _selectedSortBy = AdminUsersSortBy.newest;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
   }
 
   @override
@@ -87,7 +88,8 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
       searchQuery: _searchQuery.trim().isEmpty ? null : _searchQuery.trim(),
       district: _selectedDistrict == 'All Districts' ? null : _selectedDistrict,
       role: _selectedRoleFilter,
-      isActive: _selectedActiveFilter,
+      accountStatus: _selectedAccountStatusFilter,
+      sortBy: _selectedSortBy,
     );
   }
 
@@ -785,7 +787,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
     // -------------------------------------------------------------------------
     // 1. Permission Guard: Only active State Admins can access this area
     // -------------------------------------------------------------------------
-    if (!isStateAdmin) {
+    if (!isStateAdmin || currentUser == null) {
       return AppScaffold(
         title: 'Manage Users & Roles',
         child: Center(
@@ -829,6 +831,23 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
 
     return AppScaffold(
       title: 'Manage Users & Roles (ବ୍ୟବହାରକାରୀ)',
+      actions: [
+        IconButton(
+          tooltip: 'Role Change Audit Trail (ଇତିହାସ)',
+          icon: const Icon(Icons.history_edu_rounded),
+          onPressed: () => _showAuditLogsDialog(context),
+        ),
+        IconButton(
+          tooltip: 'Coordinator Invitations (ଆମନ୍ତ୍ରଣ)',
+          icon: const Icon(Icons.mail_outline_rounded),
+          onPressed: () => _showInvitationsDialog(context),
+        ),
+        IconButton(
+          tooltip: 'District Lead Applications',
+          icon: const Icon(Icons.verified_user_rounded),
+          onPressed: () => context.go(RoutePaths.adminDistrictLeads),
+        ),
+      ],
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.saffronPrimary,
         foregroundColor: Colors.white,
@@ -857,17 +876,21 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
               ),
             ),
 
-          // Tab Bar
+          // Tab Bar with 5 User Management Tabs
           TabBar(
             controller: _tabController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             labelColor: AppColors.saffronDark,
             unselectedLabelColor: AppColors.textSecondary,
             indicatorColor: AppColors.saffronPrimary,
             indicatorWeight: 3,
             tabs: const [
-              Tab(icon: Icon(Icons.people_alt_outlined), text: 'Users & Roles'),
-              Tab(icon: Icon(Icons.mail_outline_rounded), text: 'Invitations'),
-              Tab(icon: Icon(Icons.history_outlined), text: 'Security Audit Log'),
+              Tab(icon: Icon(Icons.people_alt_outlined), text: 'All Users (ସମସ୍ତ)'),
+              Tab(icon: Icon(Icons.pending_actions_rounded), text: 'Pending Approvals (ଅନୁମୋଦନ)'),
+              Tab(icon: Icon(Icons.check_circle_outline), text: 'Active Users (ସକ୍ରିୟ)'),
+              Tab(icon: Icon(Icons.pause_circle_outline), text: 'Suspended (ସ୍ଥଗିତ)'),
+              Tab(icon: Icon(Icons.cancel_outlined), text: 'Rejected (ଅଗ୍ରାହ୍ୟ)'),
             ],
           ),
 
@@ -876,9 +899,11 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
             child: TabBarView(
               controller: _tabController,
               children: [
-                _buildUsersTab(context, currentUser!),
-                _buildInvitationsTab(context),
-                _buildAuditLogsTab(context),
+                _buildAllUsersTab(context, currentUser),
+                _buildPendingApprovalsTab(context, currentUser),
+                _buildActiveUsersTab(context, currentUser),
+                _buildSuspendedUsersTab(context, currentUser),
+                _buildRejectedApplicationsTab(context, currentUser),
               ],
             ),
           ),
@@ -888,304 +913,711 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
   }
 
   // ============================================================================
-  // TAB 1: USERS & ROLES DIRECTORY
+  // DIALOG: DEDICATED CHANGE ROLE DIALOG (ALL USERS)
   // ============================================================================
-  Widget _buildUsersTab(BuildContext context, AppUser currentAdmin) {
-    final usersAsync = ref.watch(adminUsersListProvider(_currentFilter));
-
-    return Column(
-      children: [
-        // Search & Filters Header
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          color: AppColors.surfaceLight,
-          child: Column(
+  void _showChangeRoleDialog(BuildContext context, AppUser targetUser, AppUser currentAdmin) {
+    if (targetUser.id == currentAdmin.id) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Row(
             children: [
-              // Search Input
-              TextField(
-                controller: _searchController,
-                decoration: InputDecoration(
-                  hintText: 'Search by name, email, or phone...',
-                  prefixIcon: const Icon(Icons.search, color: AppColors.saffronPrimary),
-                  suffixIcon: _searchQuery.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _searchQuery = '');
+              Icon(Icons.shield_outlined, color: AppColors.alertError),
+              SizedBox(width: 8),
+              Text('Action Restricted'),
+            ],
+          ),
+          content: const Text(
+            'Security Guard: State Administrators cannot change their own user role. '
+            'This policy prevents accidental loss of administrative governance.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    final formKey = GlobalKey<FormState>();
+    final reasonController = TextEditingController();
+    UserRole selectedRole = targetUser.role ?? UserRole.volunteerMaster;
+    String? selectedDistrict = targetUser.assignedDistrict ?? AppConstants.odishaDistricts.first;
+    String? selectedCenterId = targetUser.assignedCenterId;
+    bool isConfirmed = false;
+    bool isSaving = false;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final centersAsync = ref.watch(centersListProvider(const CentersFilter()));
+            final centers = centersAsync.valueOrNull ?? [];
+            final filteredCenters = centers
+                .where((c) => c.district.toLowerCase() == (selectedDistrict ?? '').toLowerCase())
+                .toList();
+
+            return AlertDialog(
+              title: Row(
+                children: [
+                  const Icon(Icons.published_with_changes_rounded, color: AppColors.saffronDark),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Change User Role\n(ଭୂମିକା ପରିବର୍ତ୍ତନ)',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          targetUser.fullName,
+                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.normal),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 480,
+                child: Form(
+                  key: formKey,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // User Info Card (Read-only)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceVariant.withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppColors.outlineVariant),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Text('User: ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                  Expanded(child: Text(targetUser.fullName, style: const TextStyle(fontSize: 13))),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  const Text('Email: ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                  Expanded(child: Text(targetUser.email, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary))),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  const Text('Current Role: ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                  RoleBadge(role: targetUser.role),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // New Role Dropdown
+                        DropdownButtonFormField<UserRole>(
+                          initialValue: selectedRole,
+                          decoration: const InputDecoration(
+                            labelText: 'New Role (ନୂତନ ଭୂମିକା) *',
+                            prefixIcon: Icon(Icons.badge_outlined),
+                            border: OutlineInputBorder(),
+                          ),
+                          items: UserRole.values.map((r) {
+                            return DropdownMenuItem(
+                              value: r,
+                              child: Text(r.label),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() {
+                                selectedRole = val;
+                                if (selectedRole == UserRole.districtCoordinator && (selectedDistrict == null || selectedDistrict!.isEmpty)) {
+                                  selectedDistrict = AppConstants.odishaDistricts.first;
+                                }
+                              });
+                            }
                           },
-                        )
-                      : null,
-                  filled: true,
-                  fillColor: Colors.white,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: Colors.grey.shade300),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // District Selection (Mandatory for District Coordinator, required for Center In-charge)
+                        if (selectedRole == UserRole.districtCoordinator || selectedRole == UserRole.centerInCharge) ...[
+                          DropdownButtonFormField<String>(
+                            initialValue: selectedDistrict,
+                            decoration: InputDecoration(
+                              labelText: selectedRole == UserRole.districtCoordinator
+                                  ? 'Assigned District (ନିର୍ଦ୍ଧାରିତ ଜିଲ୍ଲା) *'
+                                  : 'District (ଜିଲ୍ଲା) *',
+                              prefixIcon: const Icon(Icons.location_on_outlined),
+                              border: const OutlineInputBorder(),
+                            ),
+                            items: AppConstants.odishaDistricts.map((d) {
+                              return DropdownMenuItem(value: d, child: Text(d));
+                            }).toList(),
+                            onChanged: (val) {
+                              setDialogState(() {
+                                selectedDistrict = val;
+                                selectedCenterId = null;
+                              });
+                            },
+                            validator: (val) {
+                              if (val == null || val.isEmpty) {
+                                return 'District assignment is mandatory.';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+
+                        // Center Selection (Mandatory for Center In-charge)
+                        if (selectedRole == UserRole.centerInCharge) ...[
+                          DropdownButtonFormField<String>(
+                            initialValue: selectedCenterId,
+                            decoration: const InputDecoration(
+                              labelText: 'Assigned Dhyana Kendra *',
+                              prefixIcon: Icon(Icons.temple_buddhist_outlined),
+                              border: OutlineInputBorder(),
+                            ),
+                            items: filteredCenters.map((c) {
+                              return DropdownMenuItem(
+                                value: c.id,
+                                child: Text('${c.name} (${c.district})', overflow: TextOverflow.ellipsis),
+                              );
+                            }).toList(),
+                            onChanged: (val) {
+                              setDialogState(() => selectedCenterId = val);
+                            },
+                            validator: (val) {
+                              if (val == null || val.isEmpty) {
+                                return 'A Centre In-charge must be assigned to an active Kendra.';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+
+                        // Mandatory Reason for Role Change
+                        TextFormField(
+                          controller: reasonController,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'Reason for Role Change (କାରଣ) *',
+                            hintText: 'e.g. Appointed as District Coordinator by State Committee...',
+                            prefixIcon: Icon(Icons.notes_outlined),
+                            border: OutlineInputBorder(),
+                          ),
+                          validator: (val) {
+                            if (val == null || val.trim().isEmpty) {
+                              return 'Reason for role change is mandatory.';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Confirmation Checkbox
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: isConfirmed,
+                          title: const Text(
+                            'I confirm this role transition according to PSSM Odisha guidelines.',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: const Text(
+                            'Permissions will update immediately and be recorded in the security audit trail.',
+                            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          ),
+                          onChanged: (val) => setDialogState(() => isConfirmed = val ?? false),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                onChanged: (val) => setState(() => _searchQuery = val),
               ),
-              const SizedBox(height: 8),
+              actions: [
+                TextButton(
+                  onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton.icon(
+                  icon: isSaving
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.check_circle_outline),
+                  label: const Text('Apply Role Change'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.saffronPrimary,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: (isSaving || !isConfirmed)
+                      ? null
+                      : () async {
+                          if (!formKey.currentState!.validate()) return;
+                          setDialogState(() => isSaving = true);
 
-              // Filter Dropdowns Row
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
+                          try {
+                            final service = ref.read(adminUserServiceProvider);
+                            await service.changeUserRole(
+                              targetUserId: targetUser.id,
+                              newRole: selectedRole,
+                              assignedDistrict: selectedDistrict,
+                              assignedCenterId: selectedCenterId,
+                              reason: reasonController.text.trim(),
+                            );
+
+                            if (!context.mounted) return;
+                            Navigator.pop(dialogCtx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Role for ${targetUser.fullName} changed to ${selectedRole.label}.'),
+                                backgroundColor: AppColors.meditationGreen,
+                              ),
+                            );
+                          } catch (e) {
+                            setDialogState(() => isSaving = false);
+                            final message = e is Failure ? e.message : e.toString();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(message), backgroundColor: AppColors.alertError),
+                              );
+                            }
+                          }
+                        },
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // ============================================================================
+  // DIALOG: APPROVE USER / APPLICATION
+  // ============================================================================
+  void _showApproveUserDialog(BuildContext context, AppUser targetUser, AppUser currentAdmin) {
+    String? assignedDistrict = targetUser.assignedDistrict ?? AppConstants.odishaDistricts.first;
+    bool isSubmitting = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.check_circle_outline, color: AppColors.meditationGreen),
+                  SizedBox(width: 10),
+                  Text('Approve Account'),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Are you sure you want to approve and activate the account for ${targetUser.fullName}?'),
+                  const SizedBox(height: 12),
+                  Text('Role: ${targetUser.role?.label ?? "Master / Volunteer"}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: assignedDistrict,
+                    decoration: const InputDecoration(
+                      labelText: 'Confirmed Assigned District *',
+                      prefixIcon: Icon(Icons.location_on_outlined),
+                      border: OutlineInputBorder(),
+                    ),
+                    items: AppConstants.odishaDistricts.map((d) {
+                      return DropdownMenuItem(value: d, child: Text(d));
+                    }).toList(),
+                    onChanged: (val) => setDialogState(() => assignedDistrict = val),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.meditationGreen, foregroundColor: Colors.white),
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          setDialogState(() => isSubmitting = true);
+                          try {
+                            final service = ref.read(adminUserServiceProvider);
+                            await service.approveUser(
+                              targetUserId: targetUser.id,
+                              assignedDistrict: assignedDistrict,
+                              notes: 'Approved by State Admin ${currentAdmin.fullName}',
+                            );
+                            if (!context.mounted) return;
+                            Navigator.pop(dialogCtx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Account for ${targetUser.fullName} approved and activated.'),
+                                backgroundColor: AppColors.meditationGreen,
+                              ),
+                            );
+                          } catch (e) {
+                            setDialogState(() => isSubmitting = false);
+                            final message = e is Failure ? e.message : e.toString();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(message), backgroundColor: AppColors.alertError),
+                              );
+                            }
+                          }
+                        },
+                  child: isSubmitting
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('Confirm Approval'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // ============================================================================
+  // DIALOG: REJECT USER / APPLICATION
+  // ============================================================================
+  void _showRejectUserDialog(BuildContext context, AppUser targetUser, AppUser currentAdmin) {
+    final reasonController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    bool isSubmitting = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.cancel_outlined, color: AppColors.alertError),
+                  SizedBox(width: 10),
+                  Text('Reject Application'),
+                ],
+              ),
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // District Dropdown
-                    DropdownButton<String>(
-                      value: _selectedDistrict,
-                      underline: const SizedBox(),
-                      style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
-                      items: ['All Districts', ...AppConstants.odishaDistricts].map((d) {
-                        return DropdownMenuItem(value: d, child: Text(d));
-                      }).toList(),
-                      onChanged: (val) {
-                        if (val != null) setState(() => _selectedDistrict = val);
+                    Text('Provide the official rejection reason for ${targetUser.fullName}. This reason will be displayed to the applicant when they sign in.'),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: reasonController,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Rejection Reason (କାରଣ) *',
+                        hintText: 'e.g. Existing active coordinator already appointed for this district...',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (val) {
+                        if (val == null || val.trim().isEmpty) {
+                          return 'A rejection reason is mandatory.';
+                        }
+                        return null;
                       },
                     ),
-                    const SizedBox(width: 12),
-
-                    // Role Filter Dropdown
-                    DropdownButton<UserRole?>(
-                      value: _selectedRoleFilter,
-                      hint: const Text('All Roles', style: TextStyle(fontSize: 13)),
-                      underline: const SizedBox(),
-                      style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
-                      items: [
-                        const DropdownMenuItem<UserRole?>(value: null, child: Text('All Roles')),
-                        ...UserRole.values.map((r) {
-                          return DropdownMenuItem<UserRole?>(value: r, child: Text(r.label));
-                        }),
-                      ],
-                      onChanged: (val) => setState(() => _selectedRoleFilter = val),
-                    ),
-                    const SizedBox(width: 12),
-
-                    // Active Status Dropdown
-                    DropdownButton<bool?>(
-                      value: _selectedActiveFilter,
-                      hint: const Text('All Status', style: TextStyle(fontSize: 13)),
-                      underline: const SizedBox(),
-                      style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
-                      items: const [
-                        DropdownMenuItem<bool?>(value: null, child: Text('All Status')),
-                        DropdownMenuItem<bool?>(value: true, child: Text('Active Only')),
-                        DropdownMenuItem<bool?>(value: false, child: Text('Inactive Only')),
-                      ],
-                      onChanged: (val) => setState(() => _selectedActiveFilter = val),
-                    ),
-
-                    if (_selectedDistrict != 'All Districts' || _selectedRoleFilter != null || _selectedActiveFilter != null) ...[
-                      const SizedBox(width: 8),
-                      TextButton.icon(
-                        icon: const Icon(Icons.refresh, size: 16),
-                        label: const Text('Reset', style: TextStyle(fontSize: 12)),
-                        onPressed: () {
-                          setState(() {
-                            _selectedDistrict = 'All Districts';
-                            _selectedRoleFilter = null;
-                            _selectedActiveFilter = null;
-                          });
-                        },
-                      ),
-                    ],
                   ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.alertError, foregroundColor: Colors.white),
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          if (!formKey.currentState!.validate()) return;
+                          setDialogState(() => isSubmitting = true);
+                          try {
+                            final service = ref.read(adminUserServiceProvider);
+                            await service.rejectUser(
+                              targetUserId: targetUser.id,
+                              rejectionReason: reasonController.text.trim(),
+                            );
+                            if (!context.mounted) return;
+                            Navigator.pop(dialogCtx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Application for ${targetUser.fullName} has been rejected.'),
+                                backgroundColor: AppColors.alertWarning,
+                              ),
+                            );
+                          } catch (e) {
+                            setDialogState(() => isSubmitting = false);
+                            final message = e is Failure ? e.message : e.toString();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(message), backgroundColor: AppColors.alertError),
+                              );
+                            }
+                          }
+                        },
+                  child: isSubmitting
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('Confirm Rejection'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // ============================================================================
+  // DIALOG: USER DETAILS MODAL
+  // ============================================================================
+  void _showUserDetailsDialog(BuildContext context, AppUser user) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: Row(
+            children: [
+              const Icon(Icons.account_circle_outlined, color: AppColors.saffronDark),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  user.fullName,
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                 ),
               ),
             ],
           ),
-        ),
-
-        // User Cards List
-        Expanded(
-          child: usersAsync.when(
-            loading: () => const Center(
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircularProgressIndicator(color: AppColors.saffronPrimary),
-                  SizedBox(height: 12),
-                  Text('Loading coordinators and members...', style: TextStyle(color: AppColors.textSecondary)),
+                  _buildDetailRow('Email Address', user.email),
+                  _buildDetailRow('Phone Number', user.phoneNumber ?? 'Not provided'),
+                  _buildDetailRow('Member ID', user.memberId ?? 'Pending activation'),
+                  _buildDetailRow('Current Role', user.role?.label ?? 'None'),
+                  _buildDetailRow('District', user.assignedDistrict ?? 'Not assigned'),
+                  if (user.assignedCenterId != null)
+                    _buildDetailRow('Assigned Kendra', user.assignedCenterId!),
+                  _buildDetailRow('Account Status', user.accountStatus.label),
+                  _buildDetailRow('Registration Date', user.createdAt != null ? '${user.createdAt!.day}/${user.createdAt!.month}/${user.createdAt!.year}' : 'N/A'),
+                  if (user.rejectionReason != null && user.rejectionReason!.isNotEmpty) ...[
+                    const Divider(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Rejection Reason:', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red, fontSize: 12)),
+                          const SizedBox(height: 4),
+                          Text(user.rejectionReason!, style: TextStyle(fontSize: 12.5, color: Colors.red.shade900)),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildDetailRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4.0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 130,
+            child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: AppColors.textSecondary)),
+          ),
+          Expanded(
+            child: Text(value, style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ============================================================================
+  // SUSPEND & REACTIVATE ACTIONS
+  // ============================================================================
+  Future<void> _handleSuspendUser(BuildContext context, AppUser user) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Suspend User Account?'),
+        content: Text('Are you sure you want to suspend access for ${user.fullName} (${user.email})? They will not be able to log in.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.alertError, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Suspend Account'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      final service = ref.read(adminUserServiceProvider);
+      await service.updateUserProfile(
+        targetUserId: user.id,
+        fullName: user.fullName,
+        phone: user.phoneNumber,
+        role: user.role ?? UserRole.volunteerMaster,
+        assignedDistrict: user.assignedDistrict,
+        assignedCenterId: user.assignedCenterId,
+        isActive: false,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Suspended ${user.fullName}.'), backgroundColor: AppColors.alertWarning),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      final message = e is Failure ? e.message : e.toString();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: AppColors.alertError),
+      );
+    }
+  }
+
+  Future<void> _handleReactivateUser(BuildContext context, AppUser user) async {
+    try {
+      final service = ref.read(adminUserServiceProvider);
+      await service.updateUserProfile(
+        targetUserId: user.id,
+        fullName: user.fullName,
+        phone: user.phoneNumber,
+        role: user.role ?? UserRole.volunteerMaster,
+        assignedDistrict: user.assignedDistrict,
+        assignedCenterId: user.assignedCenterId,
+        isActive: true,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Reactivated account for ${user.fullName}.'), backgroundColor: AppColors.meditationGreen),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      final message = e is Failure ? e.message : e.toString();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: AppColors.alertError),
+      );
+    }
+  }
+
+  // ============================================================================
+  // TAB 1: ALL USERS DIRECTORY
+  // ============================================================================
+  Widget _buildAllUsersTab(BuildContext context, AppUser currentAdmin) {
+    final usersAsync = ref.watch(adminUsersListProvider(_currentFilter));
+
+    return Column(
+      children: [
+        _buildFiltersHeader(showStatusFilter: true),
+        Expanded(
+          child: usersAsync.when(
+            loading: () => const Center(
+              child: CircularProgressIndicator(color: AppColors.saffronPrimary),
+            ),
             error: (err, _) => Center(
-              child: Padding(
-                padding: AppDimensions.screenPadding,
-                child: Text('Failed to load users: $err', style: const TextStyle(color: AppColors.alertError)),
-              ),
+              child: Text('Failed to load users: $err', style: const TextStyle(color: AppColors.alertError)),
             ),
             data: (users) {
               if (users.isEmpty) {
                 return const EmptyStateCard(
-                  title: 'No Coordinators or Members Found',
-                  message: 'No users match your active search and filter conditions.',
+                  title: 'No Users Found',
+                  message: 'No registered coordinators or members match your filter conditions.',
                   icon: Icons.person_search_outlined,
                 );
               }
 
               return RefreshIndicator(
-                onRefresh: () async {
-                  ref.invalidate(adminUsersListProvider);
-                },
+                onRefresh: () async => ref.invalidate(adminUsersListProvider),
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
                   itemCount: users.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final user = users[index];
-                    final isSelf = user.id == currentAdmin.id;
-
-                    return Card(
-                      elevation: 1,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(
-                          color: user.isActive ? Colors.grey.shade200 : AppColors.alertError.withValues(alpha: 0.3),
+                    return _buildUserCard(
+                      context: context,
+                      user: user,
+                      currentAdmin: currentAdmin,
+                      actions: [
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.published_with_changes_rounded, size: 14),
+                          label: const Text('CHANGE ROLE', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.saffronPrimary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          ),
+                          onPressed: () => _showChangeRoleDialog(context, user, currentAdmin),
                         ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Top Row: Avatar, Name, Status Pill & Self Tag
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                SecureImageWidget(
-                                  storagePath: user.photoPath,
-                                  fallbackInitials: user.fullName.isNotEmpty ? user.fullName[0].toUpperCase() : '?',
-                                  canEdit: false,
-                                  isCircle: true,
-                                  radius: 20,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              user.fullName,
-                                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                                            ),
-                                          ),
-                                          if (isSelf)
-                                            Container(
-                                              margin: const EdgeInsets.only(right: 6),
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: Colors.amber.shade100,
-                                                borderRadius: BorderRadius.circular(4),
-                                              ),
-                                              child: const Text('You', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.brown)),
-                                            ),
-                                          // Active / Inactive Status Chip
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: user.isActive ? const Color(0xFFE8F5E9) : const Color(0xFFFFEBEE),
-                                              borderRadius: BorderRadius.circular(12),
-                                            ),
-                                            child: Text(
-                                              user.isActive ? 'Active' : 'Inactive',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                                color: user.isActive ? const Color(0xFF2E7D32) : const Color(0xFFC62828),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 4),
-                                      // Email address with tap-to-copy
-                                      InkWell(
-                                        onTap: () {
-                                          Clipboard.setData(ClipboardData(text: user.email));
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(content: Text('Copied ${user.email}'), duration: const Duration(seconds: 1)),
-                                          );
-                                        },
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(Icons.email_outlined, size: 13, color: AppColors.textSecondary),
-                                            const SizedBox(width: 4),
-                                            Flexible(
-                                              child: Text(
-                                                user.email,
-                                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      if (user.phoneNumber != null && user.phoneNumber!.isNotEmpty) ...[
-                                        const SizedBox(height: 2),
-                                        Row(
-                                          children: [
-                                            const Icon(Icons.phone_outlined, size: 13, color: AppColors.textSecondary),
-                                            const SizedBox(width: 4),
-                                            Text(user.phoneNumber!, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                                          ],
-                                        ),
-                                      ],
-                                      if (user.memberId != null) ...[
-                                        const SizedBox(height: 3),
-                                        Row(
-                                          children: [
-                                            const Icon(Icons.verified, size: 13, color: AppColors.saffronDark),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              user.memberId!,
-                                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.saffronDark),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 20),
-
-                            // Bottom Row: Role Badge, District, and Edit Button
-                            Row(
-                              children: [
-                                RoleBadge(role: user.role),
-                                const SizedBox(width: 8),
-                                if (user.assignedDistrict != null && user.assignedDistrict!.isNotEmpty)
-                                  Expanded(
-                                    child: Text(
-                                      '• ${user.assignedDistrict!}',
-                                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  )
-                                else
-                                  const Spacer(),
-                                OutlinedButton.icon(
-                                  icon: const Icon(Icons.edit_outlined, size: 15),
-                                  label: const Text('Edit Role', style: TextStyle(fontSize: 12)),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.saffronDark,
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  ),
-                                  onPressed: () => _showEditUserDialog(context, user, currentAdmin),
-                                ),
-                              ],
-                            ),
-                          ],
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.edit_outlined, size: 14),
+                          label: const Text('Edit Profile', style: TextStyle(fontSize: 11.5)),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.saffronDark,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          ),
+                          onPressed: () => _showEditUserDialog(context, user, currentAdmin),
                         ),
-                      ),
+                        const SizedBox(width: 6),
+                        TextButton(
+                          onPressed: () => _showUserDetailsDialog(context, user),
+                          child: const Text('Details', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ],
                     );
                   },
                 ),
@@ -1198,145 +1630,88 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
   }
 
   // ============================================================================
-  // TAB 2: PENDING COORDINATOR INVITATIONS
+  // TAB 2: PENDING APPROVALS
   // ============================================================================
-  Widget _buildInvitationsTab(BuildContext context) {
-    final invitationsAsync = ref.watch(adminInvitationsProvider);
+  Widget _buildPendingApprovalsTab(BuildContext context, AppUser currentAdmin) {
+    final pendingFilter = _currentFilter.copyWith(accountStatus: AccountStatus.pendingApproval);
+    final usersAsync = ref.watch(adminUsersListProvider(pendingFilter));
 
     return Column(
       children: [
-        // Information Banner
         Container(
           margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xFFE8F5E9),
+            color: Colors.amber.shade50,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.meditationGreen.withValues(alpha: 0.3)),
+            border: Border.all(color: Colors.amber.shade300),
           ),
           child: const Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.info_outline, size: 20, color: AppColors.meditationGreen),
-              SizedBox(width: 8),
+              Icon(Icons.gavel_rounded, size: 20, color: Colors.amber),
+              SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Pre-approved coordinators will activate their accounts automatically upon signing in via email Magic Link. No passwords required.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF1B5E20)),
+                  'Pending Coordinator Applications: Review District Coordinator applications. Approving unlocks district management permissions immediately.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF4E342E)),
                 ),
               ),
             ],
           ),
         ),
-
         Expanded(
-          child: invitationsAsync.when(
-            loading: () => const Center(
-              child: CircularProgressIndicator(color: AppColors.saffronPrimary),
-            ),
-            error: (err, _) => Center(
-              child: Text('Failed to load invitations: $err', style: const TextStyle(color: AppColors.alertError)),
-            ),
-            data: (invitations) {
-              if (invitations.isEmpty) {
+          child: usersAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator(color: AppColors.saffronPrimary)),
+            error: (err, _) => Center(child: Text('Failed to load pending users: $err', style: const TextStyle(color: AppColors.alertError))),
+            data: (users) {
+              if (users.isEmpty) {
                 return const EmptyStateCard(
-                  title: 'No Pending Invitations',
-                  message: 'All invited coordinators have claimed their accounts, or none have been pre-approved yet.',
-                  icon: Icons.mark_email_read_outlined,
+                  title: 'No Pending Approvals',
+                  message: 'All coordinator applications have been reviewed.',
+                  icon: Icons.check_circle_outline,
                 );
               }
 
               return RefreshIndicator(
-                onRefresh: () async {
-                  ref.invalidate(adminInvitationsProvider);
-                },
+                onRefresh: () async => ref.invalidate(adminUsersListProvider),
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
-                  itemCount: invitations.length,
+                  itemCount: users.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
-                    final inv = invitations[index];
-
-                    Color statusBg = const Color(0xFFFFF3E0);
-                    Color statusFg = Colors.deepOrange;
-                    String statusLabel = 'Pending Login';
-
-                    if (inv.isClaimed) {
-                      statusBg = const Color(0xFFE8F5E9);
-                      statusFg = const Color(0xFF2E7D32);
-                      statusLabel = 'Claimed';
-                    } else if (inv.isRevoked) {
-                      statusBg = const Color(0xFFFFEBEE);
-                      statusFg = const Color(0xFFC62828);
-                      statusLabel = 'Revoked';
-                    }
-
-                    return Card(
-                      elevation: 1,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.mail_outline_rounded, size: 20, color: AppColors.saffronPrimary),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    inv.email,
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: statusBg,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    statusLabel,
-                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusFg),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text('Appointed to: ${inv.fullName}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                            if (inv.phoneNumber != null)
-                              Text('Phone: ${inv.phoneNumber}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                RoleBadge(role: inv.role),
-                                const SizedBox(width: 8),
-                                if (inv.assignedDistrict != null)
-                                  Expanded(
-                                    child: Text(
-                                      '• ${inv.assignedDistrict!}',
-                                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  )
-                                else
-                                  const Spacer(),
-                                if (inv.isPending)
-                                  TextButton.icon(
-                                    icon: const Icon(Icons.cancel_outlined, size: 15, color: AppColors.alertError),
-                                    label: const Text('Cancel Invite', style: TextStyle(fontSize: 12, color: AppColors.alertError)),
-                                    onPressed: () => _handleRevokeInvitation(context, inv),
-                                  ),
-                              ],
-                            ),
-                            const Divider(height: 16),
-                            Text(
-                              'Pre-approved on ${inv.formattedDate}',
-                              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                            ),
-                          ],
+                    final user = users[index];
+                    return _buildUserCard(
+                      context: context,
+                      user: user,
+                      currentAdmin: currentAdmin,
+                      actions: [
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.check_circle_outline, size: 14),
+                          label: const Text('Approve', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.meditationGreen,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          ),
+                          onPressed: () => _showApproveUserDialog(context, user, currentAdmin),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.cancel_outlined, size: 14),
+                          label: const Text('Reject', style: TextStyle(fontSize: 11.5)),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.alertError,
+                            side: const BorderSide(color: AppColors.alertError),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          ),
+                          onPressed: () => _showRejectUserDialog(context, user, currentAdmin),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: () => _showUserDetailsDialog(context, user),
+                          child: const Text('View Details', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ],
                     );
                   },
                 ),
@@ -1349,84 +1724,769 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
   }
 
   // ============================================================================
-  // TAB 3: IMMUTABLE ADMINISTRATIVE AUDIT LOG
+  // TAB 3: ACTIVE USERS
   // ============================================================================
-  Widget _buildAuditLogsTab(BuildContext context) {
-    final auditLogsAsync = ref.watch(adminAuditLogsProvider);
+  Widget _buildActiveUsersTab(BuildContext context, AppUser currentAdmin) {
+    final activeFilter = _currentFilter.copyWith(accountStatus: AccountStatus.active, isActive: true);
+    final usersAsync = ref.watch(adminUsersListProvider(activeFilter));
 
-    return auditLogsAsync.when(
-      loading: () => const Center(
-        child: CircularProgressIndicator(color: AppColors.saffronPrimary),
-      ),
-      error: (err, _) => Center(
-        child: Text('Failed to load audit logs: $err', style: const TextStyle(color: AppColors.alertError)),
-      ),
-      data: (logs) {
-        if (logs.isEmpty) {
-          return const EmptyStateCard(
-            title: 'Audit Trail Empty',
-            message: 'No administrative role changes or onboarding events have been recorded yet.',
-            icon: Icons.history_toggle_off,
-          );
-        }
+    return Column(
+      children: [
+        _buildFiltersHeader(showStatusFilter: false),
+        Expanded(
+          child: usersAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator(color: AppColors.saffronPrimary)),
+            error: (err, _) => Center(child: Text('Failed to load active users: $err', style: const TextStyle(color: AppColors.alertError))),
+            data: (users) {
+              if (users.isEmpty) {
+                return const EmptyStateCard(
+                  title: 'No Active Users Found',
+                  message: 'No active users match your search and filter criteria.',
+                  icon: Icons.person_off_outlined,
+                );
+              }
 
-        return RefreshIndicator(
-          onRefresh: () async {
-            ref.invalidate(adminAuditLogsProvider);
-          },
-          child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
-            itemCount: logs.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final log = logs[index];
+              return RefreshIndicator(
+                onRefresh: () async => ref.invalidate(adminUsersListProvider),
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
+                  itemCount: users.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final user = users[index];
+                    final isSelf = user.id == currentAdmin.id;
 
-              return Card(
-                elevation: 0,
-                color: AppColors.surfaceLight,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(color: Colors.grey.shade300),
+                    return _buildUserCard(
+                      context: context,
+                      user: user,
+                      currentAdmin: currentAdmin,
+                      actions: [
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.published_with_changes_rounded, size: 14),
+                          label: const Text('CHANGE ROLE', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.saffronPrimary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          ),
+                          onPressed: () => _showChangeRoleDialog(context, user, currentAdmin),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.edit_outlined, size: 14),
+                          label: const Text('Edit', style: TextStyle(fontSize: 11.5)),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.saffronDark,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          ),
+                          onPressed: () => _showEditUserDialog(context, user, currentAdmin),
+                        ),
+                        if (!isSelf) ...[
+                          const SizedBox(width: 6),
+                          TextButton(
+                            onPressed: () => _handleSuspendUser(context, user),
+                            child: const Text('Suspend', style: TextStyle(fontSize: 11.5, color: Colors.deepOrange)),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(12.0),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ============================================================================
+  // TAB 4: SUSPENDED USERS
+  // ============================================================================
+  Widget _buildSuspendedUsersTab(BuildContext context, AppUser currentAdmin) {
+    final suspendedFilter = _currentFilter.copyWith(accountStatus: AccountStatus.suspended);
+    final usersAsync = ref.watch(adminUsersListProvider(suspendedFilter));
+
+    return Column(
+      children: [
+        Expanded(
+          child: usersAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator(color: AppColors.saffronPrimary)),
+            error: (err, _) => Center(child: Text('Failed to load suspended users: $err', style: const TextStyle(color: AppColors.alertError))),
+            data: (users) {
+              if (users.isEmpty) {
+                return const EmptyStateCard(
+                  title: 'No Suspended Users',
+                  message: 'No coordinator or member accounts are currently suspended.',
+                  icon: Icons.check_circle_outline,
+                );
+              }
+
+              return RefreshIndicator(
+                onRefresh: () async => ref.invalidate(adminUsersListProvider),
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
+                  itemCount: users.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final user = users[index];
+                    return _buildUserCard(
+                      context: context,
+                      user: user,
+                      currentAdmin: currentAdmin,
+                      actions: [
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.play_circle_outline, size: 14),
+                          label: const Text('Reactivate', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.meditationGreen,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          ),
+                          onPressed: () => _handleReactivateUser(context, user),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.published_with_changes_rounded, size: 14),
+                          label: const Text('CHANGE ROLE', style: TextStyle(fontSize: 11.5)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.saffronPrimary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          ),
+                          onPressed: () => _showChangeRoleDialog(context, user, currentAdmin),
+                        ),
+                        const SizedBox(width: 6),
+                        TextButton(
+                          onPressed: () => _showUserDetailsDialog(context, user),
+                          child: const Text('Details', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ============================================================================
+  // TAB 5: REJECTED APPLICATIONS
+  // ============================================================================
+  Widget _buildRejectedApplicationsTab(BuildContext context, AppUser currentAdmin) {
+    final rejectedFilter = _currentFilter.copyWith(accountStatus: AccountStatus.rejected);
+    final usersAsync = ref.watch(adminUsersListProvider(rejectedFilter));
+
+    return Column(
+      children: [
+        Expanded(
+          child: usersAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator(color: AppColors.saffronPrimary)),
+            error: (err, _) => Center(child: Text('Failed to load rejected users: $err', style: const TextStyle(color: AppColors.alertError))),
+            data: (users) {
+              if (users.isEmpty) {
+                return const EmptyStateCard(
+                  title: 'No Rejected Applications',
+                  message: 'No coordinator applications have been rejected.',
+                  icon: Icons.assignment_turned_in_outlined,
+                );
+              }
+
+              return RefreshIndicator(
+                onRefresh: () async => ref.invalidate(adminUsersListProvider),
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
+                  itemCount: users.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final user = users[index];
+                    return _buildUserCard(
+                      context: context,
+                      user: user,
+                      currentAdmin: currentAdmin,
+                      actions: [
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.refresh_rounded, size: 14),
+                          label: const Text('Reconsider & Approve', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.meditationGreen,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          ),
+                          onPressed: () => _showApproveUserDialog(context, user, currentAdmin),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: () => _showUserDetailsDialog(context, user),
+                          child: const Text('View Reason & Details', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ============================================================================
+  // REUSABLE USER CARD COMPONENT
+  // ============================================================================
+  Widget _buildUserCard({
+    required BuildContext context,
+    required AppUser user,
+    required AppUser currentAdmin,
+    required List<Widget> actions,
+  }) {
+    final isSelf = user.id == currentAdmin.id;
+
+    Color statusColor;
+    String statusText;
+    switch (user.accountStatus) {
+      case AccountStatus.active:
+        statusColor = const Color(0xFF2E7D32);
+        statusText = 'Active';
+        break;
+      case AccountStatus.pendingApproval:
+        statusColor = Colors.amber.shade900;
+        statusText = 'Pending Approval';
+        break;
+      case AccountStatus.suspended:
+        statusColor = Colors.deepOrange;
+        statusText = 'Suspended';
+        break;
+      case AccountStatus.rejected:
+        statusColor = AppColors.alertError;
+        statusText = 'Rejected';
+        break;
+      case AccountStatus.revoked:
+        statusColor = Colors.blueGrey;
+        statusText = 'Revoked';
+        break;
+    }
+
+    return Card(
+      elevation: 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: user.isActive ? Colors.grey.shade200 : AppColors.alertError.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Top Row: Avatar, Name, Status Pill & Self Tag
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SecureImageWidget(
+                  storagePath: user.photoPath,
+                  fallbackInitials: user.fullName.isNotEmpty ? user.fullName[0].toUpperCase() : '?',
+                  canEdit: false,
+                  isCircle: true,
+                  radius: 22,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Expanded(
                             child: Text(
-                              log.displayAction,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textPrimary),
+                              user.fullName,
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
                             ),
                           ),
-                          Text(
-                            log.formattedDate,
-                            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          if (isSelf)
+                            Container(
+                              margin: const EdgeInsets.only(right: 6),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.shade100,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Text('You', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.brown)),
+                            ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: statusColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              statusText,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: statusColor,
+                              ),
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'By: ${log.actorName ?? log.actorId}'
-                        '${log.targetUserName != null ? " • Target: ${log.targetUserName}" : ""}',
-                        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
+                      const SizedBox(height: 4),
+                      // Email with tap-to-copy
+                      InkWell(
+                        onTap: () {
+                          Clipboard.setData(ClipboardData(text: user.email));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Copied ${user.email}'), duration: const Duration(seconds: 1)),
+                          );
+                        },
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.email_outlined, size: 13, color: AppColors.textSecondary),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                user.email,
+                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      if (log.notes != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          log.notes!,
-                          style: const TextStyle(fontSize: 11.5, color: Colors.black87, fontStyle: FontStyle.italic),
+                      if (user.phoneNumber != null && user.phoneNumber!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            const Icon(Icons.phone_outlined, size: 13, color: AppColors.textSecondary),
+                            const SizedBox(width: 4),
+                            Text(user.phoneNumber!, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                          ],
+                        ),
+                      ],
+                      if (user.memberId != null) ...[
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            const Icon(Icons.verified, size: 13, color: AppColors.saffronDark),
+                            const SizedBox(width: 4),
+                            Text(
+                              user.memberId!,
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.saffronDark),
+                            ),
+                          ],
                         ),
                       ],
                     ],
                   ),
                 ),
-              );
-            },
+              ],
+            ),
+            const Divider(height: 18),
+
+            // Middle Row: Role, District, Assigned Center, Registration Date
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                RoleBadge(role: user.role),
+                if (user.assignedDistrict != null && user.assignedDistrict!.isNotEmpty)
+                  Text(
+                    '• ${user.assignedDistrict!}',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                if (user.assignedCenterId != null)
+                  Text(
+                    '• Center: ${user.assignedCenterId}',
+                    style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                  ),
+                Text(
+                  '• Reg: ${user.createdAt != null ? '${user.createdAt!.day}/${user.createdAt!.month}/${user.createdAt!.year}' : 'N/A'}',
+                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+
+            // If rejection reason exists, display banner
+            if (user.rejectionReason != null && user.rejectionReason!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: Colors.red.shade200),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.info_outline, size: 14, color: Colors.red),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Reason: ${user.rejectionReason!}',
+                        style: TextStyle(fontSize: 11.5, color: Colors.red.shade900),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 12),
+
+            // Actions Row
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: actions),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ============================================================================
+  // FILTERS HEADER WIDGET
+  // ============================================================================
+  Widget _buildFiltersHeader({required bool showStatusFilter}) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      color: AppColors.surfaceLight,
+      child: Column(
+        children: [
+          TextField(
+            controller: _searchController,
+            decoration: InputDecoration(
+              hintText: 'Search by name, email, or phone...',
+              prefixIcon: const Icon(Icons.search, color: AppColors.saffronPrimary),
+              suffixIcon: _searchQuery.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _searchQuery = '');
+                      },
+                    )
+                  : null,
+              filled: true,
+              fillColor: Colors.white,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+            ),
+            onChanged: (val) => setState(() => _searchQuery = val),
           ),
+          const SizedBox(height: 8),
+
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                DropdownButton<String>(
+                  value: _selectedDistrict,
+                  underline: const SizedBox(),
+                  style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                  items: ['All Districts', ...AppConstants.odishaDistricts].map((d) {
+                    return DropdownMenuItem(value: d, child: Text(d));
+                  }).toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => _selectedDistrict = val);
+                  },
+                ),
+                const SizedBox(width: 12),
+
+                DropdownButton<UserRole?>(
+                  value: _selectedRoleFilter,
+                  hint: const Text('All Roles', style: TextStyle(fontSize: 13)),
+                  underline: const SizedBox(),
+                  style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                  items: [
+                    const DropdownMenuItem<UserRole?>(value: null, child: Text('All Roles')),
+                    ...UserRole.values.map((r) {
+                      return DropdownMenuItem<UserRole?>(value: r, child: Text(r.label));
+                    }),
+                  ],
+                  onChanged: (val) => setState(() => _selectedRoleFilter = val),
+                ),
+                const SizedBox(width: 12),
+
+                if (showStatusFilter) ...[
+                  DropdownButton<AccountStatus?>(
+                    value: _selectedAccountStatusFilter,
+                    hint: const Text('All Status', style: TextStyle(fontSize: 13)),
+                    underline: const SizedBox(),
+                    style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                    items: [
+                      const DropdownMenuItem<AccountStatus?>(value: null, child: Text('All Status')),
+                      ...AccountStatus.values.map((s) {
+                        return DropdownMenuItem<AccountStatus?>(value: s, child: Text(s.label));
+                      }),
+                    ],
+                    onChanged: (val) => setState(() => _selectedAccountStatusFilter = val),
+                  ),
+                  const SizedBox(width: 12),
+                ],
+
+                DropdownButton<AdminUsersSortBy>(
+                  value: _selectedSortBy,
+                  underline: const SizedBox(),
+                  style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                  items: AdminUsersSortBy.values.map((s) {
+                    return DropdownMenuItem(value: s, child: Text(s.label));
+                  }).toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => _selectedSortBy = val);
+                  },
+                ),
+
+                if (_selectedDistrict != 'All Districts' || _selectedRoleFilter != null || _selectedAccountStatusFilter != null || _searchQuery.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Reset', style: TextStyle(fontSize: 12)),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() {
+                        _searchQuery = '';
+                        _selectedDistrict = 'All Districts';
+                        _selectedRoleFilter = null;
+                        _selectedAccountStatusFilter = null;
+                        _selectedSortBy = AdminUsersSortBy.newest;
+                      });
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ============================================================================
+  // DIALOG: ROLE CHANGE AUDIT TRAIL
+  // ============================================================================
+  void _showAuditLogsDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return Consumer(
+          builder: (context, ref, _) {
+            final auditsAsync = ref.watch(adminRoleChangeAuditsProvider);
+
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.history_edu_rounded, color: AppColors.saffronDark),
+                  SizedBox(width: 10),
+                  Text('Role Change Audit Trail (ଇତିହାସ)'),
+                ],
+              ),
+              content: SizedBox(
+                width: 600,
+                height: 480,
+                child: auditsAsync.when(
+                  loading: () => const Center(child: CircularProgressIndicator(color: AppColors.saffronPrimary)),
+                  error: (err, _) => Center(child: Text('Failed to load audit logs: $err', style: const TextStyle(color: AppColors.alertError))),
+                  data: (audits) {
+                    if (audits.isEmpty) {
+                      return const EmptyStateCard(
+                        title: 'No Role Changes Recorded',
+                        message: 'All coordinator roles are currently at their default assignments.',
+                        icon: Icons.history_toggle_off,
+                      );
+                    }
+
+                    return ListView.separated(
+                      itemCount: audits.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) {
+                        final audit = audits[index];
+                        return Card(
+                          elevation: 0,
+                          color: AppColors.surfaceVariant.withValues(alpha: 0.4),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        audit.userName ?? audit.userId,
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                      ),
+                                    ),
+                                    Text(
+                                      audit.formattedDate,
+                                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    RoleBadge(role: audit.previousRole),
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 6),
+                                      child: Icon(Icons.arrow_forward_rounded, size: 14, color: AppColors.saffronDark),
+                                    ),
+                                    RoleBadge(role: audit.newRole),
+                                  ],
+                                ),
+                                if (audit.newDistrict != null) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'District: ${audit.newDistrict!}',
+                                    style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                                  ),
+                                ],
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Reason: ${audit.reason}',
+                                  style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Changed by: ${audit.changedByName ?? audit.changedBy}',
+                                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogCtx),
+                  child: const Text('Close'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // ============================================================================
+  // DIALOG: PENDING COORDINATOR INVITATIONS
+  // ============================================================================
+  void _showInvitationsDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return Consumer(
+          builder: (context, ref, _) {
+            final invitationsAsync = ref.watch(adminInvitationsProvider);
+
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.mail_outline_rounded, color: AppColors.saffronDark),
+                  SizedBox(width: 10),
+                  Text('Coordinator Invitations (ଆମନ୍ତ୍ରଣ)'),
+                ],
+              ),
+              content: SizedBox(
+                width: 540,
+                height: 440,
+                child: invitationsAsync.when(
+                  loading: () => const Center(child: CircularProgressIndicator(color: AppColors.saffronPrimary)),
+                  error: (err, _) => Center(child: Text('Failed to load invitations: $err', style: const TextStyle(color: AppColors.alertError))),
+                  data: (invitations) {
+                    if (invitations.isEmpty) {
+                      return const EmptyStateCard(
+                        title: 'No Pending Invitations',
+                        message: 'All invited coordinators have claimed their accounts, or none have been pre-approved yet.',
+                        icon: Icons.mark_email_read_outlined,
+                      );
+                    }
+
+                    return ListView.separated(
+                      itemCount: invitations.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final inv = invitations[index];
+                        return Card(
+                          elevation: 1,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(inv.email, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: inv.isClaimed ? Colors.green.shade50 : Colors.amber.shade50,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        inv.isClaimed ? 'Claimed' : 'Pending',
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: inv.isClaimed ? Colors.green.shade800 : Colors.amber.shade900),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text('Appointed: ${inv.fullName}', style: const TextStyle(fontSize: 12.5)),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    RoleBadge(role: inv.role),
+                                    if (inv.assignedDistrict != null) ...[
+                                      const SizedBox(width: 8),
+                                      Text('• ${inv.assignedDistrict!}', style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+                                    ],
+                                    const Spacer(),
+                                    if (inv.isPending)
+                                      TextButton(
+                                        onPressed: () {
+                                          Navigator.pop(dialogCtx);
+                                          _handleRevokeInvitation(context, inv);
+                                        },
+                                        child: const Text('Cancel Invite', style: TextStyle(fontSize: 11.5, color: AppColors.alertError)),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogCtx),
+                  child: const Text('Close'),
+                ),
+              ],
+            );
+          },
         );
       },
     );

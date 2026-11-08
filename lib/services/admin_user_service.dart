@@ -33,8 +33,12 @@ import '../core/utils/app_logger.dart';
 import '../models/admin_audit_log_model.dart';
 import '../models/app_user.dart';
 import '../models/coordinator_invitation_model.dart';
+import '../models/role_change_audit_model.dart';
 import '../models/user_role.dart';
 import 'auth_service.dart';
+import 'centers_service.dart';
+import 'district_lead_service.dart';
+import 'districts_service.dart';
 import 'supabase_service.dart';
 
 // -----------------------------------------------------------------------------
@@ -115,9 +119,43 @@ final demoAuditLogsProvider = StateNotifierProvider<DemoAuditLogsNotifier, List<
   return DemoAuditLogsNotifier();
 });
 
+/// In-memory role change audit records notifier for Demo Mode
+class DemoRoleChangeAuditsNotifier extends StateNotifier<List<RoleChangeAuditModel>> {
+  DemoRoleChangeAuditsNotifier() : super(RoleChangeAuditModel.demoRoleChanges());
+
+  void addAudit(RoleChangeAuditModel audit) {
+    state = [audit, ...state];
+  }
+
+  void reset() {
+    state = RoleChangeAuditModel.demoRoleChanges();
+  }
+}
+
+final demoRoleChangeAuditsProvider = StateNotifierProvider<DemoRoleChangeAuditsNotifier, List<RoleChangeAuditModel>>((ref) {
+  return DemoRoleChangeAuditsNotifier();
+});
+
 // -----------------------------------------------------------------------------
 // FILTER DEFINITIONS & RIVERPOD PROVIDERS
 // -----------------------------------------------------------------------------
+
+enum AdminUsersSortBy {
+  newest,
+  oldest,
+  name;
+
+  String get label {
+    switch (this) {
+      case AdminUsersSortBy.newest:
+        return 'Newest First (ନୂତନ ପ୍ରଥମେ)';
+      case AdminUsersSortBy.oldest:
+        return 'Oldest First (ପୁରୁଣା ପ୍ରଥମେ)';
+      case AdminUsersSortBy.name:
+        return 'Name A-Z (ନାମ ଅନୁସାରେ)';
+    }
+  }
+}
 
 /// Filter parameters for State Admin user directory search
 class AdminUsersFilter {
@@ -125,13 +163,40 @@ class AdminUsersFilter {
   final String? district;
   final UserRole? role;
   final bool? isActive;
+  final AccountStatus? accountStatus;
+  final AdminUsersSortBy sortBy;
 
   const AdminUsersFilter({
     this.searchQuery,
     this.district,
     this.role,
     this.isActive,
+    this.accountStatus,
+    this.sortBy = AdminUsersSortBy.newest,
   });
+
+  AdminUsersFilter copyWith({
+    String? searchQuery,
+    String? district,
+    UserRole? role,
+    bool? isActive,
+    AccountStatus? accountStatus,
+    AdminUsersSortBy? sortBy,
+    bool clearSearch = false,
+    bool clearDistrict = false,
+    bool clearRole = false,
+    bool clearActive = false,
+    bool clearAccountStatus = false,
+  }) {
+    return AdminUsersFilter(
+      searchQuery: clearSearch ? null : (searchQuery ?? this.searchQuery),
+      district: clearDistrict ? null : (district ?? this.district),
+      role: clearRole ? null : (role ?? this.role),
+      isActive: clearActive ? null : (isActive ?? this.isActive),
+      accountStatus: clearAccountStatus ? null : (accountStatus ?? this.accountStatus),
+      sortBy: sortBy ?? this.sortBy,
+    );
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -141,11 +206,18 @@ class AdminUsersFilter {
           searchQuery == other.searchQuery &&
           district == other.district &&
           role == other.role &&
-          isActive == other.isActive;
+          isActive == other.isActive &&
+          accountStatus == other.accountStatus &&
+          sortBy == other.sortBy;
 
   @override
   int get hashCode =>
-      searchQuery.hashCode ^ district.hashCode ^ role.hashCode ^ isActive.hashCode;
+      searchQuery.hashCode ^
+      district.hashCode ^
+      role.hashCode ^
+      isActive.hashCode ^
+      accountStatus.hashCode ^
+      sortBy.hashCode;
 }
 
 final adminUsersFilterProvider = StateProvider<AdminUsersFilter>((ref) {
@@ -156,6 +228,12 @@ final adminUsersListProvider = FutureProvider.family<List<AppUser>, AdminUsersFi
   ref.watch(demoAdminUsersProvider);
   final service = ref.read(adminUserServiceProvider);
   return service.fetchUsers(filter: filter);
+});
+
+final adminRoleChangeAuditsProvider = FutureProvider<List<RoleChangeAuditModel>>((ref) async {
+  ref.watch(demoRoleChangeAuditsProvider);
+  final service = ref.read(adminUserServiceProvider);
+  return service.fetchRoleChangeAudits();
 });
 
 final adminInvitationsProvider = FutureProvider<List<CoordinatorInvitationModel>>((ref) async {
@@ -207,7 +285,7 @@ class AdminUserService {
     // 2. Demo Mode handling
     if (_isDemoMode) {
       final demoList = _ref.read(demoAdminUsersProvider);
-      return demoList.where((u) {
+      final result = demoList.where((u) {
         final queryText = filter?.searchQuery?.trim().toLowerCase();
         if (queryText != null && queryText.isNotEmpty) {
           final matchesName = u.fullName.toLowerCase().contains(queryText);
@@ -227,8 +305,27 @@ class AdminUserService {
         if (activeFilter != null) {
           if (u.isActive != activeFilter) return false;
         }
+        final statusFilter = filter?.accountStatus;
+        if (statusFilter != null) {
+          if (u.accountStatus != statusFilter) return false;
+        }
         return true;
       }).toList();
+
+      final sortBy = filter?.sortBy ?? AdminUsersSortBy.newest;
+      switch (sortBy) {
+        case AdminUsersSortBy.newest:
+          result.sort((a, b) => (b.createdAt ?? DateTime(2020)).compareTo(a.createdAt ?? DateTime(2020)));
+          break;
+        case AdminUsersSortBy.oldest:
+          result.sort((a, b) => (a.createdAt ?? DateTime(2020)).compareTo(b.createdAt ?? DateTime(2020)));
+          break;
+        case AdminUsersSortBy.name:
+          result.sort((a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()));
+          break;
+      }
+
+      return result;
     }
 
     // 3. Live Supabase Mode
@@ -252,8 +349,26 @@ class AdminUserService {
       if (activeFilter != null) {
         query = query.eq('is_active', activeFilter);
       }
+      final statusFilter = filter?.accountStatus;
+      if (statusFilter != null) {
+        query = query.eq('account_status', statusFilter.toDatabaseValue());
+      }
 
-      final response = await query.order('full_name', ascending: true);
+      final sortBy = filter?.sortBy ?? AdminUsersSortBy.newest;
+      PostgrestTransformBuilder<PostgrestList> transformQuery;
+      switch (sortBy) {
+        case AdminUsersSortBy.newest:
+          transformQuery = query.order('created_at', ascending: false);
+          break;
+        case AdminUsersSortBy.oldest:
+          transformQuery = query.order('created_at', ascending: true);
+          break;
+        case AdminUsersSortBy.name:
+          transformQuery = query.order('full_name', ascending: true);
+          break;
+      }
+
+      final response = await transformQuery;
       final List<dynamic> data = response as List<dynamic>;
 
       var users = data.map((item) => AppUser.fromMap(item as Map<String, dynamic>)).toList();
@@ -275,6 +390,16 @@ class AdminUserService {
     } catch (e, stack) {
       AppLogger.error('Unexpected error fetching users', e, stack, 'AdminUserService');
       throw const DatabaseFailure('Failed to load user list. Please check your connection.');
+    }
+  }
+
+  /// Fetches a specific user profile by user ID
+  Future<AppUser?> fetchUserById(String targetUserId) async {
+    final users = await fetchUsers();
+    try {
+      return users.firstWhere((u) => u.id == targetUserId);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -613,7 +738,7 @@ class AdminUserService {
   }
 
   /// Fetches the immutable audit trail
-  Future<List<AdminAuditLogModel>> fetchAuditLogs({int limit = 50}) async {
+  Future<List<AdminAuditLogModel>> fetchAuditLogs() async {
     await _ensureActiveStateAdmin();
 
     if (_isDemoMode) {
@@ -628,22 +753,19 @@ class AdminUserService {
 
       final response = await client
           .from('admin_audit_log')
-          .select('*, actor:actor_id(full_name), target:target_user_id(full_name)')
-          .order('created_at', ascending: false)
-          .limit(limit);
+          .select('*, actor:profiles!admin_audit_log_actor_id_fkey(full_name), target:profiles!admin_audit_log_target_user_id_fkey(full_name)')
+          .order('created_at', ascending: false);
 
       final List<dynamic> data = response as List<dynamic>;
-
       return data.map((item) {
-        final map = item as Map<String, dynamic>;
-        final actorName = (map['actor'] as Map<String, dynamic>?)?['full_name'] as String?;
-        final targetName = (map['target'] as Map<String, dynamic>?)?['full_name'] as String?;
-
-        return AdminAuditLogModel.fromMap({
-          ...map,
-          'actor_name': actorName,
-          'target_user_name': targetName,
-        });
+        final map = Map<String, dynamic>.from(item as Map);
+        if (map['actor'] is Map) {
+          map['actor_name'] = (map['actor'] as Map)['full_name'];
+        }
+        if (map['target'] is Map) {
+          map['target_user_name'] = (map['target'] as Map)['full_name'];
+        }
+        return AdminAuditLogModel.fromMap(map);
       }).toList();
     } on PostgrestException catch (e) {
       AppLogger.error('PostgrestException during fetchAuditLogs', e, null, 'AdminUserService');
@@ -651,6 +773,373 @@ class AdminUserService {
     } catch (e, stack) {
       AppLogger.error('Unexpected error in fetchAuditLogs', e, stack, 'AdminUserService');
       throw const DatabaseFailure('Failed to load audit logs. Please try again.');
+    }
+  }
+
+  /// Changes an eligible user's role with mandatory reason and security checks
+  Future<void> changeUserRole({
+    required String targetUserId,
+    required UserRole newRole,
+    String? assignedDistrict,
+    String? assignedCenterId,
+    required String reason,
+  }) async {
+    final admin = await _ensureActiveStateAdmin();
+
+    if (admin.id == targetUserId) {
+      throw const ValidationFailure('Security error: Administrators cannot change their own role.');
+    }
+
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      throw const ValidationFailure('A reason for the role change is mandatory.');
+    }
+
+    // Role-specific validation
+    if (newRole == UserRole.districtCoordinator && (assignedDistrict == null || assignedDistrict.trim().isEmpty)) {
+      throw const ValidationFailure('A District Coordinator must be assigned to an Odisha district.');
+    }
+
+    if (newRole == UserRole.centerInCharge && (assignedCenterId == null || assignedCenterId.trim().isEmpty)) {
+      throw const ValidationFailure('A Centre In-charge must be assigned to a specific Dhyana Kendra.');
+    }
+
+    if (_isDemoMode) {
+      final currentUsers = _ref.read(demoAdminUsersProvider);
+      final targetIndex = currentUsers.indexWhere((u) => u.id == targetUserId);
+      if (targetIndex < 0) {
+        throw const DatabaseFailure('Target user not found.');
+      }
+      final targetUser = currentUsers[targetIndex];
+
+      // Zero-admin guard if demoting state admin
+      if (targetUser.role == UserRole.stateAdmin && newRole != UserRole.stateAdmin) {
+        final remainingAdmins = currentUsers
+            .where((u) => u.role == UserRole.stateAdmin && u.isActive && u.id != targetUserId)
+            .length;
+        if (remainingAdmins == 0) {
+          throw const ValidationFailure('Operation blocked: Cannot demote the last remaining active State Administrator.');
+        }
+      }
+
+      // Check conflict for district coordinator
+      if (newRole == UserRole.districtCoordinator && assignedDistrict != null) {
+        final cleanDist = assignedDistrict.toLowerCase().split('(').first.trim();
+        final districts = _ref.read(demoDistrictsProvider);
+        final targetDist = districts.firstWhere(
+          (d) => d.name.toLowerCase().contains(cleanDist) || cleanDist.contains(d.name.toLowerCase()),
+          orElse: () => districts.first,
+        );
+
+        if (targetDist.districtLeadId != null && targetDist.districtLeadId != targetUserId) {
+          // Reassign: update district lead
+          _ref.read(demoDistrictsProvider.notifier).updateDistrict(
+                targetDist.copyWith(
+                  districtLeadId: targetUserId,
+                  districtLeadName: targetUser.fullName,
+                ),
+              );
+        } else {
+          _ref.read(demoDistrictsProvider.notifier).updateDistrict(
+                targetDist.copyWith(
+                  districtLeadId: targetUserId,
+                  districtLeadName: targetUser.fullName,
+                ),
+              );
+        }
+      }
+
+      // Handle unassigning previous center if moving away from centerInCharge
+      if (targetUser.role == UserRole.centerInCharge && newRole != UserRole.centerInCharge) {
+        if (targetUser.assignedCenterId != null) {
+          final centers = _ref.read(demoCentersProvider);
+          try {
+            final center = centers.firstWhere((c) => c.id == targetUser.assignedCenterId);
+            _ref.read(demoCentersProvider.notifier).updateCenter(center.copyWith(clearIncharge: true));
+          } catch (_) {}
+        }
+      }
+
+      // Handle assigning new center if moving to centerInCharge
+      if (newRole == UserRole.centerInCharge && assignedCenterId != null) {
+        final centers = _ref.read(demoCentersProvider);
+        try {
+          final center = centers.firstWhere((c) => c.id == assignedCenterId);
+          _ref.read(demoCentersProvider.notifier).updateCenter(
+                center.copyWith(inchargeId: targetUserId, inchargeName: targetUser.fullName),
+              );
+        } catch (_) {}
+      }
+
+      // Update user
+      final updated = targetUser.copyWith(
+        role: newRole,
+        assignedDistrict: newRole == UserRole.stateAdmin ? null : assignedDistrict?.trim(),
+        assignedCenterId: newRole == UserRole.centerInCharge ? assignedCenterId : null,
+        accountStatus: AccountStatus.active,
+        isActive: true,
+        updatedAt: DateTime.now(),
+      );
+      _ref.read(demoAdminUsersProvider.notifier).updateUser(updated);
+
+      // Record in demo role change audits
+      _ref.read(demoRoleChangeAuditsProvider.notifier).addAudit(
+            RoleChangeAuditModel(
+              id: 'demo-role-audit-${DateTime.now().microsecondsSinceEpoch}',
+              userId: targetUserId,
+              userName: targetUser.fullName,
+              previousRole: targetUser.role ?? UserRole.volunteerMaster,
+              newRole: newRole,
+              previousDistrict: targetUser.assignedDistrict,
+              newDistrict: assignedDistrict,
+              previousCenterId: targetUser.assignedCenterId,
+              newCenterId: assignedCenterId,
+              changedBy: admin.id,
+              changedByName: admin.fullName,
+              reason: cleanReason,
+              createdAt: DateTime.now(),
+            ),
+          );
+
+      // Record in demo audit logs
+      _ref.read(demoAuditLogsProvider.notifier).addLog(
+            AdminAuditLogModel(
+              id: 'demo-audit-${DateTime.now().microsecondsSinceEpoch}',
+              actorId: admin.id,
+              actorName: admin.fullName,
+              targetUserId: targetUserId,
+              targetUserName: targetUser.fullName,
+              actionType: 'role_changed',
+              oldValues: {'role': targetUser.role?.toDatabaseValue(), 'district': targetUser.assignedDistrict},
+              newValues: {'role': newRole.toDatabaseValue(), 'district': assignedDistrict},
+              notes: 'Role changed by State Admin: $cleanReason',
+              createdAt: DateTime.now(),
+            ),
+          );
+      return;
+    }
+
+    try {
+      final client = _client!;
+      await client.rpc<dynamic>('admin_change_user_role', params: {
+        'p_target_user_id': targetUserId,
+        'p_new_role': newRole.toDatabaseValue(),
+        'p_assigned_district': assignedDistrict,
+        'p_assigned_center_id': assignedCenterId,
+        'p_reason': cleanReason,
+      });
+
+      _ref.invalidate(adminUsersListProvider);
+      _ref.invalidate(adminRoleChangeAuditsProvider);
+      _ref.invalidate(adminAuditLogsProvider);
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgrestException during changeUserRole', e, null, 'AdminUserService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error changing user role', e, stack, 'AdminUserService');
+      throw DatabaseFailure('Failed to change user role: $e');
+    }
+  }
+
+  /// Approves a pending user application and activates their account
+  Future<void> approveUser({
+    required String targetUserId,
+    String? assignedDistrict,
+    String? assignedCenterId,
+    String? notes,
+  }) async {
+    final admin = await _ensureActiveStateAdmin();
+
+    if (_isDemoMode) {
+      final currentUsers = _ref.read(demoAdminUsersProvider);
+      final targetIndex = currentUsers.indexWhere((u) => u.id == targetUserId);
+      if (targetIndex < 0) {
+        throw const DatabaseFailure('Target user not found.');
+      }
+      final targetUser = currentUsers[targetIndex];
+
+      final updated = targetUser.copyWith(
+        accountStatus: AccountStatus.active,
+        isActive: true,
+        assignedDistrict: assignedDistrict ?? targetUser.assignedDistrict,
+        assignedCenterId: assignedCenterId ?? targetUser.assignedCenterId,
+        approvedBy: admin.id,
+        approvedAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+      _ref.read(demoAdminUsersProvider.notifier).updateUser(updated);
+
+      // If user is district coordinator, update demo district lead applications
+      if (targetUser.role == UserRole.districtCoordinator) {
+        final apps = _ref.read(demoDistrictLeadAppsProvider);
+        for (final app in apps) {
+          if (app.userId == targetUserId && app.status == AccountStatus.pendingApproval) {
+            _ref.read(demoDistrictLeadAppsProvider.notifier).updateApplication(
+                  app.copyWith(
+                    status: AccountStatus.active,
+                    reviewedBy: admin.id,
+                    reviewedAt: DateTime.now(),
+                    assignedDistrict: assignedDistrict ?? app.requestedDistrict,
+                  ),
+                );
+          }
+        }
+      }
+
+      _ref.read(demoAuditLogsProvider.notifier).addLog(
+            AdminAuditLogModel(
+              id: 'demo-audit-${DateTime.now().microsecondsSinceEpoch}',
+              actorId: admin.id,
+              actorName: admin.fullName,
+              targetUserId: targetUserId,
+              targetUserName: targetUser.fullName,
+              actionType: 'user_approved',
+              oldValues: {'status': targetUser.accountStatus.toDatabaseValue()},
+              newValues: {'status': 'ACTIVE'},
+              notes: notes ?? 'User account approved by State Admin',
+              createdAt: DateTime.now(),
+            ),
+          );
+      return;
+    }
+
+    try {
+      final client = _client!;
+      await client.rpc<dynamic>('admin_approve_user', params: {
+        'p_target_user_id': targetUserId,
+        'p_assigned_district': assignedDistrict,
+        'p_assigned_center_id': assignedCenterId,
+        'p_notes': notes,
+      });
+
+      _ref.invalidate(adminUsersListProvider);
+      _ref.invalidate(adminAuditLogsProvider);
+      _ref.invalidate(pendingDistrictLeadAppsCountProvider);
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgrestException during approveUser', e, null, 'AdminUserService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error approving user', e, stack, 'AdminUserService');
+      throw DatabaseFailure('Failed to approve user: $e');
+    }
+  }
+
+  /// Rejects a pending user application with mandatory rejection reason
+  Future<void> rejectUser({
+    required String targetUserId,
+    required String rejectionReason,
+  }) async {
+    final admin = await _ensureActiveStateAdmin();
+
+    final cleanReason = rejectionReason.trim();
+    if (cleanReason.isEmpty) {
+      throw const ValidationFailure('A rejection reason is mandatory.');
+    }
+
+    if (_isDemoMode) {
+      final currentUsers = _ref.read(demoAdminUsersProvider);
+      final targetIndex = currentUsers.indexWhere((u) => u.id == targetUserId);
+      if (targetIndex < 0) {
+        throw const DatabaseFailure('Target user not found.');
+      }
+      final targetUser = currentUsers[targetIndex];
+
+      final updated = targetUser.copyWith(
+        accountStatus: AccountStatus.rejected,
+        isActive: false,
+        rejectionReason: cleanReason,
+        rejectedBy: admin.id,
+        rejectedAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+      _ref.read(demoAdminUsersProvider.notifier).updateUser(updated);
+
+      // If user is district coordinator, update demo district lead applications
+      if (targetUser.role == UserRole.districtCoordinator) {
+        final apps = _ref.read(demoDistrictLeadAppsProvider);
+        for (final app in apps) {
+          if (app.userId == targetUserId && app.status == AccountStatus.pendingApproval) {
+            _ref.read(demoDistrictLeadAppsProvider.notifier).updateApplication(
+                  app.copyWith(
+                    status: AccountStatus.rejected,
+                    reviewedBy: admin.id,
+                    reviewedAt: DateTime.now(),
+                    rejectionReason: cleanReason,
+                  ),
+                );
+          }
+        }
+      }
+
+      _ref.read(demoAuditLogsProvider.notifier).addLog(
+            AdminAuditLogModel(
+              id: 'demo-audit-${DateTime.now().microsecondsSinceEpoch}',
+              actorId: admin.id,
+              actorName: admin.fullName,
+              targetUserId: targetUserId,
+              targetUserName: targetUser.fullName,
+              actionType: 'user_rejected',
+              oldValues: {'status': targetUser.accountStatus.toDatabaseValue()},
+              newValues: {'status': 'REJECTED', 'reason': cleanReason},
+              notes: 'Account application rejected by State Admin: $cleanReason',
+              createdAt: DateTime.now(),
+            ),
+          );
+      return;
+    }
+
+    try {
+      final client = _client!;
+      await client.rpc<dynamic>('admin_reject_user', params: {
+        'p_target_user_id': targetUserId,
+        'p_rejection_reason': cleanReason,
+      });
+
+      _ref.invalidate(adminUsersListProvider);
+      _ref.invalidate(adminAuditLogsProvider);
+      _ref.invalidate(pendingDistrictLeadAppsCountProvider);
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgrestException during rejectUser', e, null, 'AdminUserService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error rejecting user', e, stack, 'AdminUserService');
+      throw DatabaseFailure('Failed to reject user: $e');
+    }
+  }
+
+  /// Fetches role change audit logs
+  Future<List<RoleChangeAuditModel>> fetchRoleChangeAudits({int limit = 50}) async {
+    await _ensureActiveStateAdmin();
+
+    if (_isDemoMode) {
+      return _ref.read(demoRoleChangeAuditsProvider);
+    }
+
+    try {
+      final client = _client!;
+      final response = await client
+          .from('role_change_audit')
+          .select('*, user:user_id(full_name), changer:changed_by(full_name)')
+          .order('created_at', ascending: false)
+          .limit(limit);
+
+      final List<dynamic> data = response as List<dynamic>;
+      return data.map((item) {
+        final map = item as Map<String, dynamic>;
+        final userName = (map['user'] as Map<String, dynamic>?)?['full_name'] as String?;
+        final changerName = (map['changer'] as Map<String, dynamic>?)?['full_name'] as String?;
+        return RoleChangeAuditModel.fromMap({
+          ...map,
+          'user_name': userName,
+          'changed_by_name': changerName,
+        });
+      }).toList();
+    } on PostgrestException catch (e) {
+      AppLogger.error('PostgrestException during fetchRoleChangeAudits', e, null, 'AdminUserService');
+      throw DatabaseFailure(e.message, code: e.code);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error in fetchRoleChangeAudits', e, stack, 'AdminUserService');
+      throw const DatabaseFailure('Failed to load role change audit trail.');
     }
   }
 }

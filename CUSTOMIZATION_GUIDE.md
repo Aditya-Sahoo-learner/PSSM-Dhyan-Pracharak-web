@@ -845,9 +845,255 @@ All database migrations must be applied in exact timestamped order on a new Supa
 | **7** | `supabase/migrations/20261107050000_pre_pilot_part_a.sql` | App rebranding, immutable Member ID sequence (`PSSM-OD-XXXXXX`), profile enhancements (address, bio, language, photo_path column). |
 | **8** | `supabase/migrations/20261107060000_pre_pilot_part_b.sql` | Private `profile-photos` storage bucket, storage RLS policies, `update_my_profile_photo` RPC, and avatar update security. |
 | **9** | `supabase/migrations/20261108070000_pre_pilot_part_c.sql` | Private `center-photos` & `event-photos` buckets, `center_photos` & `event_photos` tables, limit triggers (max 6 / max 9), secure RPCs, and storage RLS. |
+| **10** | `supabase/migrations/20261108080000_four_role_auth_and_district_lead_approval.sql` | Four-role authentication schema, `account_status` column, `district_lead_applications` table, self-escalation guard `guard_profile_updates()`, and 10 secure RPCs. |
+| **11** | `supabase/migrations/20261108090000_phase21_district_and_center_management.sql` | Districts table (30 Odisha districts seeded), centers schema extension (unique code, GPS, hours, contact, days), center_assignments table with history, and atomic RPCs (`assign_center_incharge`, `remove_center_incharge`). |
 
 > [!NOTE]
 > For a fresh database setup, you can either run each migration in the numbered order above, or execute `supabase/schema.sql`, which contains the consolidated current production schema.
+
+---
+
+## 21. Four-Role Authentication, Registration & District Lead Approval System
+
+### A. Role Hierarchy & Access Boundaries
+PSSM Odisha Dhyan Pracharak organizes seva responsibilities across four distinct user roles:
+
+```
+STATE ADMIN (ରାଜ୍ୟ ପ୍ରଶାସକ)
+    │
+    ▼
+DISTRICT LEAD / COORDINATOR (ଜିଲ୍ଲା ସଂଯୋଜକ)
+    │
+    ▼
+CENTRE IN-CHARGE (କେନ୍ଦ୍ର ପ୍ରଭାରୀ)
+    │
+    ▼
+MASTER / VOLUNTEER (ଧ୍ୟାନ ପ୍ରଚାରକ)
+```
+
+| Role | Database Enum | Public Registration? | Activation Process | Assigned Scope | Key Capabilities |
+|---|---|:---:|---|---|---|
+| **Master / Volunteer** | `master_volunteer` / `volunteer_master` | ✅ Yes | **Instant Active Account** | State-wide or district | Submit Prachar reports with photos, view public Kendra directory, digital ID card, upcoming events. |
+| **Centre In-Charge** | `centre_in_charge` / `center_in_charge` | ✅ Yes | **Instant Active Account + Auto Kendra Provisioning** | Assigned Kendra | Manage local Dhyana Kendra operations, timings, add Kendra photos, organize local camps. |
+| **District Lead** | `district_lead` / `district_coordinator` | ✅ Yes | **PENDING_APPROVAL (Mandatory State Admin Review)** | Assigned District | Coordinate Kendra network, review local reports, guide volunteers, monitor district activities. Blocked from dashboard until approved. |
+| **State Admin** | `state_admin` | ❌ Restricted | **Authorized Setup / Invitation Only** | Statewide (all 30 districts) | Approve/reject District Leads, reassign districts, suspend/reactivate accounts, manage materials, review audit log. |
+
+---
+
+### B. District Lead Application Lifecycle
+Candidates applying for District Lead select the role during registration and submit their seva experience and vision for the district:
+1. **Candidate Registration**: Account status is set to `PENDING_APPROVAL` with `is_active = FALSE`.
+2. **Status Routing**: Unapproved or pending District Leads are automatically redirected to `/district-lead/status`. They cannot access coordinator dashboards or services.
+3. **State Admin Approval Console** (`/admin/district-leads`): State Admins can filter across 5 tabs:
+   - **Tab A — Pending Applications**: Review candidate experience, phone, email, and requested district.
+   - **Tab B — Approved Leads**: View active leads with district reassignment, suspension, and revocation options.
+   - **Tab C — Rejected Applications**: View rejection reasons and notes.
+   - **Tab D — Suspended Leads**: Temporarily paused leads with one-click reactivation.
+   - **Tab E — Application History**: Complete chronological log of all applications.
+4. **Administrative Actions & Security Controls**:
+   - **Approve**: Confirms or reassigns district, sets status `ACTIVE`, activates account.
+   - **Reject**: Requires a mandatory non-empty reason, keeps dashboard access blocked.
+   - **Suspend**: Immediately halts district privileges without deleting profile.
+   - **Reactivate**: Restores active status.
+   - **Reassign**: Transfers coordinator to a different Odisha district.
+   - **Revoke**: Reverts user to Master / Volunteer.
+
+All administrative mutations are protected by `SECURITY DEFINER` RPCs that enforce caller role checks, log immutable audit records into `admin_audit_log`, and prevent client-side privilege escalation.
+
+---
+
+## 22. Phase 2.1 — District & Meditation Center Management
+
+### A. Organizational Hierarchy
+The PSSM Odisha organizational structure establishes clear reporting lines and operational boundaries:
+
+```
+PSSM ODISHA (ରାଜ୍ୟ ସଂଘ)
+│
+├── State Administration (ରାଜ୍ୟ ପ୍ରଶାସକ)
+│   ├── All 30 Districts Oversight
+│   └── Multi-Kendra Policy & District Lead Appointments
+│
+├── Districts (ଜିଲ୍ଲା ସଂଯୋଜନା)
+│   ├── District Lead / Coordinator (ଜିଲ୍ଲା ସଂଯୋଜକ - 1 per district)
+│   ├── Meditation Centers (ଧ୍ୟାନ କେନ୍ଦ୍ରଗୁଡ଼ିକ - multiple per district)
+│   │   ├── Centre In-charge (କେନ୍ଦ୍ର ପ୍ରଭାରୀ - 1 active per center)
+│   │   ├── Masters / Senior Practitioners
+│   │   └── Volunteers (ସ୍ୱେଚ୍ଛାସେବକ)
+│   │
+│   └── District Activity Records & Outreach Reports
+```
+
+- Each center belongs to **exactly one district**.
+- Each district can have **one active District Lead**.
+- Each center can have **one active Center In-charge**.
+
+---
+
+### B. 30 Odisha Administrative Districts
+All 30 Odisha districts are systematically seeded with standardized `OD-01` to `OD-30` codes, headquarters, contact phone, contact email, and operational notes:
+
+| Code | District Name | Headquarters | Code | District Name | Headquarters |
+|:---:|---|---|:---:|---|---|
+| `OD-01` | Angul | Angul | `OD-16` | Kandhamal | Phulbani |
+| `OD-02` | Balangir | Balangir | `OD-17` | Kendrapara | Kendrapara |
+| `OD-03` | Balasore | Baleswar | `OD-18` | Kendujhar (Keonjhar) | Kendujhar |
+| `OD-04` | Bargarh | Bargarh | `OD-19` | Khordha | Bhubaneswar |
+| `OD-05` | Bhadrak | Bhadrak | `OD-20` | Koraput | Koraput |
+| `OD-06` | Boudh | Boudh | `OD-21` | Malkangiri | Malkangiri |
+| `OD-07` | Cuttack | Cuttack | `OD-22` | Mayurbhanj | Baripada |
+| `OD-08` | Deogarh | Deogarh | `OD-23` | Nabarangpur | Nabarangpur |
+| `OD-09` | Dhenkanal | Dhenkanal | `OD-24` | Nayagarh | Nayagarh |
+| `OD-10` | Gajapati | Paralakhemundi | `OD-25` | Nuapada | Nuapada |
+| `OD-11` | Ganjam | Chhatrapur | `OD-26` | Puri | Puri |
+| `OD-12` | Jagatsinghpur | Jagatsinghpur | `OD-27` | Rayagada | Rayagada |
+| `OD-13` | Jajpur | Panikoili | `OD-28` | Sambalpur | Sambalpur |
+| `OD-14` | Jharsuguda | Jharsuguda | `OD-29` | Subarnapur (Sonepur) | Sonepur |
+| `OD-15` | Kalahandi | Bhawanipatna | `OD-30` | Sundargarh | Sundargarh |
+
+---
+
+### C. Role Permissions & Access Control Matrix
+
+| Capability / Action | State Admin | District Lead | Centre In-Charge | Master / Volunteer |
+|---|:---:|:---:|:---:|:---:|
+| **View 30 Districts Directory** | ✅ Statewide | ✅ Statewide | ✅ Statewide | ✅ Statewide |
+| **Edit District Operational Details** (HQ, Phone, Email, Notes) | ✅ Any District | ✅ Own District Only | ❌ No | ❌ No |
+| **Edit District Name, Code, or Status** | ✅ Yes | ❌ Blocked | ❌ No | ❌ No |
+| **Create New District** | ✅ Yes | ❌ Blocked | ❌ No | ❌ No |
+| **Assign District Lead** | ✅ Yes | ❌ Blocked | ❌ No | ❌ No |
+| **Create New Kendra** | ✅ Statewide | ✅ In Assigned District | ❌ Blocked | ❌ Blocked |
+| **Edit Kendra Operations** (Timings, Capacity, Photos, Contacts) | ✅ Any Kendra | ✅ In Assigned District | ✅ Assigned Kendra Only | ❌ Blocked |
+| **Edit Kendra Status, District, Code** | ✅ Yes | ✅ In Assigned District | ❌ Locked / Read-Only | ❌ Blocked |
+| **Assign / Remove Centre In-Charge** | ✅ Statewide | ✅ In Assigned District | ❌ Blocked | ❌ Blocked |
+| **View Kendra Directory & Filter** | ✅ Full Access | ✅ Full Access | ✅ Full Access | ✅ Full Access |
+
+---
+
+### D. Centre In-Charge Assignment Rules & Workflow
+
+1. **Role Verification**: Candidate user must hold `centre_in_charge` (or `center_in_charge`) role and have active account status (`is_active = TRUE`).
+2. **Single Active Center Guard**: A Centre In-charge cannot be active on multiple centers simultaneously. If already assigned to an active center, assignment to a second center is rejected.
+3. **Cross-District Boundary**: District Leads cannot assign in-charges to centers outside their assigned district.
+4. **Self-Assignment Guard**: District Leads cannot assign themselves as a Centre In-charge.
+5. **Removal & Audit Trail**: Removing an in-charge sets their assignment record `is_active = FALSE`, sets `unassigned_at = NOW()`, records the removal reason, and clears the center's `incharge_id`.
+6. **Audit History Tracking**: Every assignment and unassignment is logged in the `center_assignments` table with timestamp, assigner ID, candidate ID, center ID, and notes.
+
+---
+
+---
+
+## 14. Registration, User Approval & Dynamic Role Management (Feature Upgrade)
+
+In this upgrade, we implemented a comprehensive role selection, non-blocking onboarding, and administrative role management architecture for PSSM Odisha.
+
+### A. Role Selection on Create Account (`/login`)
+The registration experience now incorporates role selection directly into the account creation flow:
+
+1. **Available Public Roles**:
+   - **Master / Volunteer (ଧ୍ୟାନ ପ୍ରଚାରକ)**: Immediate access to grassroots outreach, attending sessions, reporting prachar, and viewing kendras.
+   - **Centre In-charge (କେନ୍ଦ୍ର ପ୍ରଭାରୀ)**: Immediate access to manage their assigned Dhyana Kendra, schedule meditation sessions, and coordinate local volunteers.
+   - **District Coordinator (ଜିଲ୍ଲା ସଂଯୋଜକ)**: Submits application for State Admin review.
+
+2. **Public State Admin Exclusion**:
+   - **State Admin accounts cannot be created via public registration under any circumstances**. State Admin privileges can only be appointed by existing State Administrators via the Manage Users dashboard or direct database seeding.
+
+3. **Conditional Registration Fields**:
+   - **Master / Volunteer**:
+     - District selection (all 30 Odisha districts).
+     - Optional Meditation Center dropdown (filtered by the selected district).
+   - **Centre In-charge**:
+     - District selection.
+     - Option to select an **Existing Kendra** or propose a **New Kendra** (name, address, additional info).
+   - **District Coordinator**:
+     - Requested District dropdown.
+     - Relevant Seva Experience (text area).
+     - Reason for applying (text area).
+     - Vision for developing meditation activities in the district (text area).
+     - Mandatory approval notice banner informing applicants that administrative district controls require State Admin review.
+
+---
+
+### B. First-Time District Coordinator Access (Non-Blocking Dashboard)
+To prevent frustrating access blocks for newly registered leaders:
+
+1. **Non-Blocking Dashboard Access**:
+   - When a District Coordinator registers and logs in for the first time, they **do NOT** encounter a blocked screen or access denied error.
+   - They land directly on the **Dashboard** (`/dashboard`).
+
+2. **Prominent Status Banner**:
+   - The Dashboard displays a highlighted banner:
+     *"Application Pending State Admin Approval: Your District Coordinator application is awaiting State Admin approval. You can use basic PSSM features while your application is being reviewed. District management permissions will become available after approval."*
+
+3. **Accessible Operational Features**:
+   - Profile management (`/profile`).
+   - Kendras Directory & details (`/centers`, `/centers/:id`).
+   - Events Directory & details (`/events`, `/events/:id`).
+   - Dhyana Prachar reporting (`/prachar`, `/prachar/new`).
+
+4. **Locked Privileged Features Before Approval**:
+   - Creating new districts (`/districts/new`).
+   - Editing district headquarters, contacts, or status (`/districts/:id/edit`).
+   - Appointing or removing Centre In-charges (`assign_center_incharge`).
+   - Creating new Kendras with coordinator authority (`/centers/new`).
+
+5. **Seamless Post-Approval Experience**:
+   - Once a State Admin approves the application, all district management privileges automatically unlock across the application without requiring the coordinator to re-register or log out.
+
+---
+
+### C. State Admin Manage Users & Roles Screen (`/admin/users`)
+Organized into **5 dedicated, easily navigable tabs**:
+
+| Tab | Purpose & Features |
+|---|---|
+| **Tab 1: All Users** | Statewide directory of all users. Includes search (name/email/phone), filters (role, district, account status), and sorting (Newest, Oldest, Alphabetical A-Z). Prominent **CHANGE ROLE** button on each card. |
+| **Tab 2: Pending Approvals** | Dedicated queue of `PENDING_APPROVAL` applicants. Displays candidate contact details, requested district, seva experience, motivation, and vision. Actions: **Approve**, **Reject** (with mandatory reason), **View Details**. |
+| **Tab 3: Active Users** | Active coordinators, in-charges, and volunteers. Quick actions: **CHANGE ROLE**, **Edit Profile**, **Suspend**. |
+| **Tab 4: Suspended Users** | Inactive or paused accounts. Actions: **Reactivate**, **CHANGE ROLE**, **Edit Profile**. |
+| **Tab 5: Rejected Applications** | Historical log of rejected applications. Displays rejection reason, rejection date, and reviewed by info. Action: **Reconsider & Approve**. |
+
+---
+
+### D. Dedicated "CHANGE ROLE" Modal & Security Guards
+Every user card in the State Admin console features a prominent **CHANGE ROLE** button opening a dedicated modal:
+
+1. **Modal Details**:
+   - Displays User Name, Email, and current role with a color-coded `RoleBadge`.
+   - **New Role Dropdown**: State Admin, District Coordinator, Centre In-charge, Master / Volunteer.
+   - **Conditional District Selection**: Mandatory when assigning District Coordinator or Centre In-charge.
+   - **Conditional Kendra Selection**: Mandatory when assigning Centre In-charge.
+   - **Reason for Role Change**: Mandatory justification recorded for accountability.
+   - **Confirmation Checkbox**: Mandatory explicit consent before saving.
+
+2. **Role Transition Rules**:
+   - **Volunteer ➔ Centre In-charge**: Promotes volunteer and assigns them to lead a specific Kendra.
+   - **Centre In-charge ➔ Volunteer**: Returns coordinator to general seva while preserving historical prachar logs.
+   - **Volunteer ➔ District Coordinator**: Promotes volunteer to oversee district operations.
+   - **District Coordinator ➔ Volunteer**: Reassigns coordinator upon seva rotation.
+   - **Centre In-charge ➔ District Coordinator**: Promotes successful Kendra lead to district leadership.
+
+3. **Strict Security Guards**:
+   - **Self-Role Change Guard**: A State Admin cannot modify their own role.
+   - **Zero-Admin Demotion Guard**: Demoting the last active State Admin is strictly blocked by PostgreSQL and client validation.
+   - **Non-Admin Execution Guard**: Only active State Administrators (`is_active = TRUE` and `role = 'state_admin'`) can execute role changes. All other callers are rejected with `PermissionFailure`.
+   - **Immutable Audit Trail**: Every role modification records an immutable log entry in the `role_change_audit` table.
+
+---
+
+### E. Database Migration 12
+Run `supabase/migrations/20261108100000_registration_approval_and_role_management.sql` via Supabase SQL Editor:
+- Extends `profiles` table with approval and rejection tracking columns: `requested_role`, `approved_by`, `approved_at`, `rejected_by`, `rejected_at`, `rejection_reason`.
+- Creates `public.role_change_audit` table with foreign keys, index, and RLS policies (State Admin read-only, client writes denied).
+- Installs atomic `SECURITY DEFINER` RPCs:
+  - `admin_change_user_role(p_target_user_id, p_new_role, p_district, p_center_id, p_reason)`
+  - `admin_approve_user(p_target_user_id, p_assigned_district, p_assigned_center_id)`
+  - `admin_reject_user(p_target_user_id, p_rejection_reason)`
+  - Updated `register_center_incharge(..., p_existing_center_id)` supporting both proposed and existing Kendra registration.
+- Configured in `supabase/schema.sql` (Section 22).
+
+
+
 
 
 

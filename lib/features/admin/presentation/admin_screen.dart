@@ -389,6 +389,35 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             ),
             const SizedBox(height: 10),
 
+            // Quick Navigation to District Lead Console & Users
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.verified_user_rounded, color: AppColors.saffronPrimary, size: 18),
+                    label: const Text('District Leads'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: const BorderSide(color: AppColors.saffronPrimary),
+                    ),
+                    onPressed: () => context.go(RoutePaths.adminDistrictLeads),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.manage_accounts, color: AppColors.saffronDark, size: 18),
+                    label: const Text('Manage Users'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    onPressed: () => context.go(RoutePaths.adminUsers),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
             // Quick Access Card: User Management & Coordinator Onboarding
             Card(
               elevation: 0,

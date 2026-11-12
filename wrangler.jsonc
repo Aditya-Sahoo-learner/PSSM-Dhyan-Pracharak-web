@@ -1,0 +1,9 @@
+﻿{
+  "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
+  "name": "pssm-odisha-dhyan-pracharak-web",
+  "compatibility_date": "2026-11-12",
+  "assets": {
+    "directory": "./build/web",
+    "not_found_handling": "single-page-application"
+  }
+}

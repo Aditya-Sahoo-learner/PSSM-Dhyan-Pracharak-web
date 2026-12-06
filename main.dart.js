@@ -38716,21 +38716,21 @@ for(;;)switch(s){case 0:s=1
 break
 case 1:return A.p(q,r)}})
 return A.q($async$biM,r)},
-bpg(){var s,r="https://placeholder.supabase.co",q=B.b.F("")
+bpg(){var s,r="https://placeholder.supabase.co",q=B.b.F("https://dqmpciirtepeszrxeahw.supabase.co")
 if(q.length!==0)return q
 q=$.bhJ()
 if(!q.a)return r
 s=q.XF("SUPABASE_URL")
 if(s==null||B.b.F(s).length===0)return r
 return B.b.F(s)},
-bpf(){var s,r="placeholder-anon-key",q=B.b.F("")
+bpf(){var s,r="placeholder-anon-key",q=B.b.F("placeholder-anon-key-phase1-foundation-only")
 if(q.length!==0)return q
 q=$.bhJ()
 if(!q.a)return r
 s=q.XF("SUPABASE_ANON_KEY")
 if(s==null||B.b.F(s).length===0)return r
 return B.b.F(s)},
-bCT(){var s="production",r=B.b.F("")
+bCT(){var s="production",r=B.b.F(s)
 if(r.length!==0)return r
 r=$.bhJ()
 if(!r.a)return s

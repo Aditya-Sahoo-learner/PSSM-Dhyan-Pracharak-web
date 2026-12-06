@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+================================================================================
+PSSM ODISHA DHYAN PRACHARAK - WEB & PROGRESSIVE WEB APP (PWA) HTML SHELL
+================================================================================
+What this file does:
+This is the webpage shell loaded by Google Chrome and mobile browsers.
+It handles:
+1. PWA installation settings (theme color, icons, viewport).
+2. The initial peaceful saffron loading spinner shown while Flutter WASM loads.
+3. Automatic service worker update detection (ensures coordinators always get
+   the latest updates automatically without clearing browser cache).
+
+Who can edit this:
+Safe to customize the title, loading text, and theme colors marked [CUSTOMIZE HERE].
+Do NOT remove the <script src="flutter_bootstrap.js"> tag.
+================================================================================
+-->
+<head>
+  <base href="/pssm-dhyan-pracharak-web/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="PSSM Odisha Dhyan Pracharak - Mobile Operations and Coordination Platform">
+
+  <!-- ===================================================================== -->
+  <!-- [CUSTOMIZE HERE] Android Chrome & PWA Theme Colors                     -->
+  <!-- ===================================================================== -->
+  <!-- Color of the browser address bar on Android mobile (Hex #E65100 Saffron): -->
+  <meta name="theme-color" content="#E65100">
+  <meta name="mobile-web-app-capable" content="yes">
+
+  <!-- iOS Safari Title & Icon Settings -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Dhyan Pracharak">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon displayed in browser desktop tabs -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <!-- Web App Manifest file (tells Chrome this is an installable app) -->
+  <link rel="manifest" href="manifest.json">
+
+  <!-- [CUSTOMIZE HERE] Browser Tab Title -->
+  <title>PSSM Odisha Dhyan Pracharak</title>
+
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #FFFFFF;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+    #loading-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      width: 100vw;
+      background-color: #FFFFFF;
+      color: #1A1C1E;
+      text-align: center;
+      padding: 24px;
+      box-sizing: border-box;
+    }
+    .pyramid-logo {
+      width: 80px;
+      height: 80px;
+      margin-bottom: 24px;
+      animation: pulse 2s infinite ease-in-out;
+    }
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 4px solid #FFE0B2;
+      border-top: 4px solid #E65100;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+      margin-bottom: 16px;
+    }
+    .app-title {
+      font-size: 20px;
+      font-weight: 700;
+      color: #E65100;
+      margin-bottom: 6px;
+      letter-spacing: 0.5px;
+    }
+    .app-subtitle {
+      font-size: 14px;
+      color: #49454F;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.05); opacity: 0.9; }
+    }
+  </style>
+</head>
+<body>
+  <!-- ===================================================================== -->
+  <!-- [CUSTOMIZE HERE] Initial Loading Splash Screen (Before Flutter Boots)  -->
+  <!-- ===================================================================== -->
+  <div id="loading-container">
+    <!-- Clean geometric SVG pyramid icon -->
+    <svg class="pyramid-logo" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <polygon points="50,15 90,85 10,85" stroke="#E65100" stroke-width="6" fill="#FFF3E0"/>
+      <line x1="50" y1="15" x2="50" y2="85" stroke="#FF9800" stroke-width="3" stroke-dasharray="4"/>
+      <circle cx="50" cy="55" r="10" fill="#E65100"/>
+    </svg>
+    <div class="spinner"></div>
+    <div class="app-title">PSSM Odisha Dhyan Pracharak</div>
+    <div class="app-subtitle">Connecting Meditation Kendras & Workers</div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // DEVELOPER AREA - Service Worker Auto-Update Registration
+    // =========================================================================
+    // Purpose: Detects when a new build is deployed to Cloudflare/Firebase/Vercel
+    // and automatically activates it without requiring users to clear browser cache.
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('flutter_service_worker.js?v=1602183285') /* Flutter's service worker is deprecated and will be removed in a future Flutter release. */
+          .then(function (registration) {
+            registration.onupdatefound = function () {
+              var installingWorker = registration.installing;
+              if (installingWorker != null) {
+                installingWorker.onstatechange = function () {
+                  if (installingWorker.state === 'installed') {
+                    if (navigator.serviceWorker.controller) {
+                      console.log('PSSM Dhyan Pracharak update downloaded; will activate automatically.');
+                    }
+                  }
+                };
+              }
+            };
+          })
+          .catch(function (error) {
+            console.warn('Service worker registration skipped/failed:', error);
+          });
+      });
+    }
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

@@ -139,13 +139,91 @@ class AuthService {
   /// Current authenticated Supabase user (if signed in)
   User? get currentAuthUser => _client?.auth.currentUser;
 
-  /// Signs in using official email address and password (Primary sign-in method).
+  /// Signs in using Email or Mobile Number and Password.
+  /// - Email login uses Supabase Auth `signInWithPassword`.
+  /// - Mobile login uses the `mobile-login` Edge Function so phone-to-email
+  ///   resolution happens strictly server-side without exposing user emails.
+  Future<void> signInWithEmailOrPhone({
+    required String identifier,
+    required String password,
+  }) async {
+    final cleanIdentifier = identifier.trim();
+    final cleanPassword = password;
+
+    if (cleanIdentifier.isEmpty) {
+      throw const AuthFailure('Please enter your email address or mobile number.');
+    }
+    if (cleanPassword.isEmpty) {
+      throw const AuthFailure('Please enter your password.');
+    }
+
+    final isEmail = cleanIdentifier.contains('@');
+    if (isEmail) {
+      final cleanEmail = cleanIdentifier.toLowerCase();
+      if (!cleanEmail.contains('.')) {
+        throw const AuthFailure('Please enter a valid email address.');
+      }
+      await signInWithPassword(email: cleanEmail, password: cleanPassword);
+      return;
+    }
+
+    // Mobile number validation
+    final digits = cleanIdentifier.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 10) {
+      throw const AuthFailure('Please enter a valid 10-digit mobile number or email address.');
+    }
+
+    if (!isLiveSupabaseAvailable) {
+      if (kReleaseMode) {
+        throw const AuthFailure('Live backend connection is not configured.');
+      }
+      AppLogger.info('Demo Mode active: Simulating mobile login for $digits', 'AuthService');
+      _ref.read(isDemoModeProvider.notifier).state = true;
+      return;
+    }
+
+    try {
+      AppLogger.info('Attempting mobile sign-in via Edge Function', 'AuthService');
+      final response = await _client!.functions.invoke(
+        'mobile-login',
+        body: {'phone': cleanIdentifier, 'password': cleanPassword},
+      );
+
+      final data = response.data;
+      if (response.status != 200 || data is! Map) {
+        throw const AuthFailure('Invalid mobile number or password. Please check your credentials and try again.');
+      }
+
+      final sessionMap = data['session'];
+      final refreshToken = sessionMap is Map ? sessionMap['refresh_token'] as String? : null;
+      if (refreshToken == null || refreshToken.isEmpty) {
+        throw const AuthFailure('Invalid mobile number or password. Please check your credentials and try again.');
+      }
+
+      await _client.auth.setSession(refreshToken);
+      _ref.read(isDemoModeProvider.notifier).state = false;
+      _ref.invalidate(currentUserProfileProvider);
+    } on AuthFailure {
+      rethrow;
+    } on FunctionException catch (e) {
+      AppLogger.error('Edge Function error during mobile login', e, null, 'AuthService');
+      throw const AuthFailure('Invalid mobile number or password. Please check your credentials and try again.');
+    } on AuthException catch (e) {
+      AppLogger.error('Supabase AuthException during mobile login', e, null, 'AuthService');
+      throw AuthFailure(e.message, code: e.statusCode);
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error during mobile login', e, stack, 'AuthService');
+      throw const AuthFailure('Failed to sign in. Please check your internet connection and try again.');
+    }
+  }
+
+  /// Signs in using official email address and password.
   Future<void> signInWithPassword({
     required String email,
     required String password,
   }) async {
     final cleanEmail = email.trim().toLowerCase();
-    final cleanPassword = password.trim();
+    final cleanPassword = password;
 
     if (cleanEmail.isEmpty || !cleanEmail.contains('@') || !cleanEmail.contains('.')) {
       throw const AuthFailure('Please enter a valid email address.');
@@ -274,38 +352,36 @@ class AuthService {
     }
   }
 
-  /// Sends a passwordless Magic Sign-In Link to the coordinator's email address (Secondary sign-in method).
-  Future<void> signInWithMagicLink({required String email}) async {
-    final cleanEmail = email.trim().toLowerCase();
-
-    // Basic email format check
-    if (cleanEmail.isEmpty || !cleanEmail.contains('@') || !cleanEmail.contains('.')) {
-      throw const AuthFailure('Please enter a valid email address.');
-    }
+  /// Fetches active Dhyana Kendras in a district for the Sign Up form.
+  Future<List<Map<String, dynamic>>> fetchRegistrationCenters(String district) async {
+    final cleanDistrict = district.trim();
+    if (cleanDistrict.isEmpty) return [];
 
     if (!isLiveSupabaseAvailable) {
-      // In demo mode without live credentials, explain clearly
-      AppLogger.info('Demo Mode active: Simulating magic link to $cleanEmail', 'AuthService');
-      _ref.read(isDemoModeProvider.notifier).state = true;
-      return;
+      final demoCenters = _ref.read(demoCentersProvider);
+      return demoCenters
+          .where((c) => c.district.toLowerCase() == cleanDistrict.toLowerCase())
+          .map((c) => {
+                'id': c.id,
+                'name': c.name,
+                'district': c.district,
+                'has_incharge': c.inchargeId != null && c.inchargeId!.isNotEmpty,
+              })
+          .toList();
     }
 
     try {
-      AppLogger.info('Sending magic link to $cleanEmail', 'AuthService');
-
-      await _client!.auth.signInWithOtp(
-        email: cleanEmail,
-        emailRedirectTo: kIsWeb ? null : 'org.pssm.odisha.hub://login-callback',
+      final res = await _client!.rpc<dynamic>(
+        'get_centers_for_registration',
+        params: {'p_district': cleanDistrict},
       );
-
-      // Disable demo mode when actively using real Supabase
-      _ref.read(isDemoModeProvider.notifier).state = false;
-    } on AuthException catch (e) {
-      AppLogger.error('Supabase AuthException', e, null, 'AuthService');
-      throw AuthFailure(e.message, code: e.statusCode);
+      if (res is List) {
+        return res.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      }
+      return [];
     } catch (e, stack) {
-      AppLogger.error('Unexpected error during magic link sign in', e, stack, 'AuthService');
-      throw const AuthFailure('Failed to send sign-in link. Please check your network and try again.');
+      AppLogger.error('Failed to fetch registration centers', e, stack, 'AuthService');
+      return [];
     }
   }
 

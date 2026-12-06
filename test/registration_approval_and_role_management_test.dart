@@ -42,7 +42,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dhyanajoga/core/errors/failure.dart';
 import 'package:dhyanajoga/features/admin/presentation/admin_users_screen.dart';
-import 'package:dhyanajoga/features/auth/presentation/login_screen.dart';
+import 'package:dhyanajoga/features/auth/presentation/signup_screen.dart';
 import 'package:dhyanajoga/features/dashboard/presentation/dashboard_screen.dart';
 import 'package:dhyanajoga/models/app_user.dart';
 import 'package:dhyanajoga/models/user_role.dart';
@@ -101,28 +101,31 @@ void main() {
 
       await tester.pumpWidget(
         const ProviderScope(
-          child: MaterialApp(home: LoginScreen()),
+          child: MaterialApp(home: SignUpScreen()),
         ),
       );
       await tester.pumpAndSettle();
 
-      final createAccountLink = find.text('New coordinator? Create an account');
-      expect(createAccountLink, findsOneWidget);
-      await tester.tap(createAccountLink);
+      // Select Your Role + 4 cards
+      expect(find.text('Select Your Role'), findsOneWidget);
+      expect(find.text('Master / Volunteer'), findsOneWidget);
+      expect(find.text('Centre In-charge'), findsOneWidget);
+      expect(find.text('District Lead'), findsOneWidget);
+      expect(find.text('State Admin'), findsOneWidget);
+
+      // Selecting State Admin prohibits public registration
+      await tester.tap(find.byKey(const Key('role_card_state_admin')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('signup_state_admin_notice')), findsOneWidget);
+      expect(find.byKey(const Key('signup_submit_button')), findsNothing);
 
-      // Exactly 3 public roles
-      expect(find.text('Master / Volunteer (ଧ୍ୟାନ ପ୍ରଚାରକ)'), findsOneWidget);
-      expect(find.text('Centre In-Charge (କେନ୍ଦ୍ର ପ୍ରଭାରୀ)'), findsOneWidget);
-      expect(find.text('District Coordinator (ଜିଲ୍ଲା ସଂଯୋଜକ)'), findsOneWidget);
-
-      // State Admin is strictly prohibited on registration
-      expect(find.text('State Admin (ରାଜ୍ୟ ପ୍ରଶାସକ)'), findsNothing);
-
-      // Required fields visible
-      expect(find.widgetWithText(TextField, 'Full Name (ପୂର୍ଣ୍ଣ ନାମ)'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Official Email Address'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Mobile Number (ମୋବାଇଲ୍ ନମ୍ବର) *'), findsOneWidget);
+      // Selecting Master / Volunteer shows required fields
+      await tester.tap(find.byKey(const Key('role_card_master_volunteer')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('signup_full_name')), findsOneWidget);
+      expect(find.byKey(const Key('signup_email')), findsOneWidget);
+      expect(find.byKey(const Key('signup_phone')), findsOneWidget);
+      expect(find.byKey(const Key('signup_assigned_center')), findsOneWidget);
     });
 
     test('Master / Volunteer self-registration activates immediately', () async {

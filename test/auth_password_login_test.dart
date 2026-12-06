@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dhyanajoga/core/constants/app_constants.dart';
 import 'package:dhyanajoga/core/errors/failure.dart';
 import 'package:dhyanajoga/features/auth/presentation/login_screen.dart';
+import 'package:dhyanajoga/features/auth/presentation/signup_screen.dart';
 import 'package:dhyanajoga/features/auth/presentation/unapproved_access_screen.dart';
 import 'package:dhyanajoga/models/app_user.dart';
 import 'package:dhyanajoga/services/auth_service.dart';
@@ -87,7 +88,7 @@ void main() {
   });
 
   group('LoginScreen Widget Tests', () {
-    testWidgets('renders primary Email and Password fields, visibility toggle, and links', (tester) async {
+    testWidgets('renders Email or Mobile, Password, Remember Me, Forgot Password, and Sign Up link', (tester) async {
       await tester.pumpWidget(
         const ProviderScope(
           child: MaterialApp(
@@ -96,23 +97,17 @@ void main() {
         ),
       );
 
-      // Header branding
-      expect(find.text('PSSM Odisha Dhyan Pracharak'), findsWidgets);
+      expect(find.text('Welcome to PSSM Odisha'), findsOneWidget);
+      expect(find.text('Dhyan Pracharak Management Portal'), findsOneWidget);
+      expect(find.byKey(const Key('login_identifier_field')), findsOneWidget);
+      expect(find.byKey(const Key('login_password_field')), findsOneWidget);
+      expect(find.byKey(const Key('login_remember_me')), findsOneWidget);
+      expect(find.byKey(const Key('login_forgot_password')), findsOneWidget);
+      expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
+      expect(find.byKey(const Key('login_go_to_signup')), findsOneWidget);
 
-      // Email and Password text fields
-      expect(find.widgetWithText(TextField, 'Official Email Address'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Password'), findsOneWidget);
-
-      // Primary Sign In button
-      expect(find.text('Sign In'), findsOneWidget);
-
-      // Secondary links
-      expect(find.text('Forgot password?'), findsOneWidget);
-      expect(find.text('Send magic link instead'), findsOneWidget);
-      expect(find.text('New coordinator? Create an account'), findsOneWidget);
-
-      // Public Join button
-      expect(find.textContaining('New to PSSM? Join'), findsOneWidget);
+      // Magic link has been completely removed
+      expect(find.textContaining('magic link'), findsNothing);
     });
 
     testWidgets('toggles password visibility icon on tap', (tester) async {
@@ -124,68 +119,47 @@ void main() {
         ),
       );
 
-      // Find password visibility button
       final visibilityButton = find.byTooltip('Show password');
       expect(visibilityButton, findsOneWidget);
 
-      // Tap to show password
       await tester.tap(visibilityButton);
       await tester.pump();
 
-      // Tooltip updates to 'Hide password'
       expect(find.byTooltip('Hide password'), findsOneWidget);
     });
 
-    testWidgets('switches to magic link mode and back to password mode', (tester) async {
+    testWidgets('SignUpScreen shows Select Your Role and dynamic fields per role', (tester) async {
+      tester.view.physicalSize = const Size(1000, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       await tester.pumpWidget(
         const ProviderScope(
           child: MaterialApp(
-            home: LoginScreen(),
+            home: SignUpScreen(),
           ),
         ),
       );
-
-      // Tap 'Send magic link instead'
-      await tester.tap(find.text('Send magic link instead'));
-      await tester.pump();
-
-      // Magic link mode active
-      expect(find.text('Send Magic Sign-In Link'), findsOneWidget);
-      expect(find.text('Sign in with password instead'), findsOneWidget);
-
-      // Tap 'Sign in with password instead'
-      await tester.tap(find.text('Sign in with password instead'));
-      await tester.pump();
-
-      // Restored to password mode
-      expect(find.text('Sign In'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Password'), findsOneWidget);
-    });
-
-    testWidgets('switches to sign up mode and displays 8+ character password hint and notice', (tester) async {
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            home: LoginScreen(),
-          ),
-        ),
-      );
-
-      // Scroll to and tap 'New coordinator? Create an account'
-      final createAccountLink = find.text('New coordinator? Create an account');
-      await tester.ensureVisible(createAccountLink);
-      await tester.pumpAndSettle();
-      await tester.tap(createAccountLink);
       await tester.pumpAndSettle();
 
-      // Sign up fields displayed
-      expect(find.widgetWithText(TextField, 'Full Name (ପୂର୍ଣ୍ଣ ନାମ)'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Password (Minimum 8 characters)'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Confirm Password'), findsOneWidget);
-      expect(find.textContaining('Register as Master / Volunteer'), findsOneWidget);
+      expect(find.text('Select Your Role'), findsOneWidget);
+      expect(find.byKey(const Key('role_card_master_volunteer')), findsOneWidget);
+      expect(find.byKey(const Key('role_card_center_incharge')), findsOneWidget);
+      expect(find.byKey(const Key('role_card_district_coordinator')), findsOneWidget);
+      expect(find.byKey(const Key('role_card_state_admin')), findsOneWidget);
 
-      // Security notice regarding approval is shown
-      expect(find.textContaining('State Admin activation'), findsOneWidget);
+      // Select District Lead -> shows District Lead application fields
+      await tester.tap(find.byKey(const Key('role_card_district_coordinator')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('signup_dl_experience')), findsOneWidget);
+      expect(find.byKey(const Key('signup_dl_reason')), findsOneWidget);
+
+      // Select Centre In-charge -> hides DL fields, shows Centre fields
+      await tester.tap(find.byKey(const Key('role_card_center_incharge')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('signup_dl_experience')), findsNothing);
+      expect(find.byKey(const Key('signup_center_name')), findsOneWidget);
     });
 
     testWidgets('UnapprovedAccessScreen renders configurable support contacts from AppConstants', (tester) async {

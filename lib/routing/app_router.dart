@@ -30,6 +30,7 @@ import '../features/admin/presentation/admin_users_screen.dart';
 import '../features/auth/presentation/access_restricted_screen.dart';
 import '../features/auth/presentation/district_lead_status_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
+import '../features/auth/presentation/signup_screen.dart';
 import '../features/auth/presentation/unapproved_access_screen.dart';
 import '../features/public/presentation/join_pssm_screen.dart';
 import '../features/centers/presentation/center_detail_screen.dart';
@@ -72,6 +73,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final isSplash = state.uri.path == RoutePaths.splash;
       final isLogin = state.uri.path == RoutePaths.login;
+      final isSignup = state.uri.path == RoutePaths.signup;
       final isUnapproved = state.uri.path == RoutePaths.unapproved;
       final isDistrictLeadStatus = state.uri.path == RoutePaths.districtLeadStatus;
       final isJoin = state.uri.path == RoutePaths.join;
@@ -102,7 +104,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // When live Supabase is configured:
       if (Env.hasValidSupabaseCredentials) {
         // If not authenticated and attempting to view protected pages, redirect to login:
-        if (!isAuthenticated && !isLogin) {
+        if (!isAuthenticated && !isLogin && !isSignup) {
           return RoutePaths.login;
         }
 
@@ -113,47 +115,46 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
           // If the profile has loaded and the user is NOT approved:
           if (profile != null && !profile.isApproved) {
-            // First-Time District Coordinator Access:
-            // Pending District Coordinators are allowed to access basic features (Dashboard,
-            // Centers, Events, Prachar, Profile, ID Card). They are not trapped on status screen.
-            if (profile.isPendingDistrictCoordinator) {
-              if (isLogin) {
-                return RoutePaths.dashboard;
-              }
-              // Allow them to continue to basic screens uninterrupted
-            } else if (profile.isRejected) {
-              // Rejected coordinators are shown their rejection status and reason
+            // District Leads (pending, rejected, suspended, revoked) are strictly
+            // confined to the status screen and NEVER allowed into protected pages.
+            if (profile.isDistrictCoordinator) {
               if (!isDistrictLeadStatus) {
                 return RoutePaths.districtLeadStatus;
               }
               return null;
+            } else if (profile.isRejected || profile.isSuspended || profile.isRevoked) {
+              return RoutePaths.restricted;
             } else {
-              if (!isUnapproved) {
+              // Safe fallback for accounts with role IS NULL (incomplete setup or legacy)
+              if (!isUnapproved && !isSignup) {
                 return RoutePaths.unapproved;
               }
-              return null; // Keep unapproved non-coordinators on unapproved screen
+              return null;
             }
           }
 
-          // If an approved coordinator visits the login or unapproved screen, take them to dashboard:
+          // If an approved user visits auth/status screens, take them to dashboard:
           if (profile != null &&
               profile.isApproved &&
-              (isLogin || isUnapproved)) {
+              (isLogin || isSignup || isUnapproved || isDistrictLeadStatus)) {
             return RoutePaths.dashboard;
           }
         }
 
-        // If authenticated and visiting login page:
-        if (isAuthenticated && isLogin) {
+        // If authenticated and visiting login or signup page:
+        if (isAuthenticated && (isLogin || isSignup)) {
           if (isDemo) return RoutePaths.dashboard;
           final profileAsync = ref.read(currentUserProfileProvider);
           final profile = profileAsync.valueOrNull;
           if (profile != null) {
-            if (profile.isApproved || profile.isPendingDistrictCoordinator) {
+            if (profile.isApproved) {
               return RoutePaths.dashboard;
             }
-            if (profile.isRejected) {
+            if (profile.isDistrictCoordinator) {
               return RoutePaths.districtLeadStatus;
+            }
+            if (isSignup && profile.role == null) {
+              return null;
             }
             return RoutePaths.unapproved;
           }
@@ -243,10 +244,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SplashScreen(),
       ),
 
-      // 2. Authentication / Login Screen
+      // 2. Authentication / Sign In Screen
       GoRoute(
         path: RoutePaths.login,
         builder: (context, state) => const LoginScreen(),
+      ),
+
+      // 2b. Role-Based Sign Up Screen
+      GoRoute(
+        path: RoutePaths.signup,
+        builder: (context, state) => const SignUpScreen(),
       ),
 
       // 2a. Unapproved / Pending State Admin Approval Screen

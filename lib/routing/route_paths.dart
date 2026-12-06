@@ -17,7 +17,8 @@
 
 abstract class RoutePaths {
   static const String splash = '/splash'; // Startup loading screen
-  static const String login = '/login'; // Phone OTP & Email login screen
+  static const String login = '/login'; // Sign In screen (Email or Mobile + Password)
+  static const String signup = '/signup'; // Role-based Sign Up screen
   static const String dashboard = '/'; // Main coordinator dashboard (homepage)
   static const String centers = '/centers'; // Dhyana Kendras directory
   static const String centerDetail = '/centers/detail'; // Kendra detail and photo gallery

@@ -23,7 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dhyanajoga/core/errors/failure.dart';
 import 'package:dhyanajoga/features/admin/presentation/admin_district_leads_screen.dart';
 import 'package:dhyanajoga/features/auth/presentation/district_lead_status_screen.dart';
-import 'package:dhyanajoga/features/auth/presentation/login_screen.dart';
+import 'package:dhyanajoga/features/auth/presentation/signup_screen.dart';
 import 'package:dhyanajoga/models/app_user.dart';
 import 'package:dhyanajoga/models/district_lead_application_model.dart';
 import 'package:dhyanajoga/models/user_role.dart';
@@ -430,30 +430,25 @@ void main() {
       await tester.pumpWidget(
         const ProviderScope(
           child: MaterialApp(
-            home: LoginScreen(),
+            home: SignUpScreen(),
           ),
         ),
       );
 
       await tester.pumpAndSettle();
 
-      // Find "Create Account" toggle
-      final createAccountBtn = find.text('New coordinator? Create an account');
-      expect(createAccountBtn, findsOneWidget);
-      await tester.tap(createAccountBtn);
+      // Verify "Select Your Role" and all 4 selectable role cards
+      expect(find.text('Select Your Role'), findsOneWidget);
+      expect(find.text('Master / Volunteer'), findsOneWidget);
+      expect(find.text('Centre In-charge'), findsOneWidget);
+      expect(find.text('District Lead'), findsOneWidget);
+      expect(find.text('State Admin'), findsOneWidget);
+
+      // Selecting State Admin shows authorized-only notice and NO registration form
+      await tester.tap(find.byKey(const Key('role_card_state_admin')));
       await tester.pumpAndSettle();
-
-      // Verify the 3 public role options are displayed
-      expect(find.text('Master / Volunteer (ଧ୍ୟାନ ପ୍ରଚାରକ)'), findsOneWidget);
-      expect(find.text('Centre In-Charge (କେନ୍ଦ୍ର ପ୍ରଭାରୀ)'), findsOneWidget);
-      expect(find.text('District Coordinator (ଜିଲ୍ଲା ସଂଯୋଜକ)'), findsOneWidget);
-
-      // Verify State Admin is NEVER available for public registration
-      expect(find.text('State Admin (ରାଜ୍ୟ ପ୍ରଶାସକ)'), findsNothing);
-
-      // Verify role access badges
-      expect(find.text('Instant Access'), findsNWidgets(2)); // Volunteer & Centre In-Charge
-      expect(find.text('Approval Required'), findsOneWidget); // District Coordinator
+      expect(find.byKey(const Key('signup_state_admin_notice')), findsOneWidget);
+      expect(find.byKey(const Key('signup_submit_button')), findsNothing);
     });
 
     testWidgets('DistrictLeadStatusScreen displays status badge and candidate info', (tester) async {

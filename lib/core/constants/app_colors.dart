@@ -22,6 +22,16 @@ import 'package:flutter/material.dart';
 
 abstract class AppColors {
   // ---------------------------------------------------------------------------
+  // PSSM-Inspired Blue Palette (Authentication & Modern UI)
+  // ---------------------------------------------------------------------------
+  static const Color pssmBluePrimary = Color(0xFF1565C0); // Deep PSSM Royal Blue
+  static const Color pssmBlueDark = Color(0xFF0D47A1); // High-contrast navy blue
+  static const Color pssmBlueLight = Color(0xFF1E88E5); // Accent sky blue
+  static const Color pssmBlueContainer = Color(0xFFE3F2FD); // Soft blue tint for selected role cards
+  static const Color pssmBlueBorder = Color(0xFF90CAF9); // Subtle blue border
+  static const Color pssmBlueSurface = Color(0xFFF5F9FF); // Clean light blue-tinted background
+
+  // ---------------------------------------------------------------------------
   // [CUSTOMIZE HERE] Primary Saffron & Spiritual Accents
   // ---------------------------------------------------------------------------
   // To change the primary saffron shade, replace the 6 characters after 0xFF.

@@ -68,7 +68,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         final profile = await ref.read(currentUserProfileProvider.future);
         if (!mounted) return;
         if (profile != null && !profile.isApproved) {
-          context.go(RoutePaths.unapproved);
+          if (profile.isDistrictCoordinator) {
+            context.go(RoutePaths.districtLeadStatus);
+          } else {
+            context.go(RoutePaths.unapproved);
+          }
           return;
         }
       } catch (_) {

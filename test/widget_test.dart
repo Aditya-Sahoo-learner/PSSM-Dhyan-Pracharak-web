@@ -44,12 +44,14 @@ void main() {
       ),
     );
 
-    // Verify presence of title, email input, password input, and Sign In button
-    expect(find.text('PSSM Odisha Dhyan Pracharak'), findsWidgets);
-    expect(find.byType(TextField), findsNWidgets(2));
-    expect(find.text('Sign In'), findsOneWidget);
-    expect(find.text('Forgot password?'), findsOneWidget);
-    expect(find.text('Send magic link instead'), findsOneWidget);
+    // Verify presence of title, email/mobile input, password input, and Sign In button
+    expect(find.text('Welcome to PSSM Odisha'), findsOneWidget);
+    expect(find.text('Dhyan Pracharak Management Portal'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNWidgets(2));
+    expect(find.text('Sign In'), findsWidgets);
+    expect(find.text('Forgot Password?'), findsOneWidget);
+    expect(find.text('Remember Me'), findsOneWidget);
+    expect(find.text('Sign Up'), findsOneWidget);
     expect(find.textContaining('Demo'), findsWidgets);
   });
 }

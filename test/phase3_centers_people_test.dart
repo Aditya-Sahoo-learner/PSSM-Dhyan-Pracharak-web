@@ -239,7 +239,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('System Role & Assignments (Managed by State Admin)'), findsOneWidget);
-      expect(find.text('District Coordinator'), findsWidgets);
+      expect(find.text('District Lead'), findsWidgets);
       expect(find.text('Khordha (Bhubaneswar)'), findsWidgets);
 
       await tester.scrollUntilVisible(

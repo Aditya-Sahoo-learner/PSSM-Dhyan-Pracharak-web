@@ -38,11 +38,11 @@ enum UserRole {
       case UserRole.stateAdmin:
         return 'State Admin';
       case UserRole.districtCoordinator:
-        return 'District Coordinator';
+        return 'District Lead';
       case UserRole.centerInCharge:
-        return 'Center In-charge';
+        return 'Centre In-charge';
       case UserRole.volunteerMaster:
-        return 'Volunteer / Master';
+        return 'Master / Volunteer';
     }
   }
 

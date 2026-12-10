@@ -26,7 +26,6 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../models/prachar_report_model.dart';
-import '../../../models/user_role.dart';
 import '../../../routing/route_paths.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/prachar_service.dart';
@@ -284,11 +283,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   Widget build(BuildContext context) {
     final userProfileAsync = ref.watch(currentUserProfileProvider);
     final currentUser = userProfileAsync.valueOrNull;
-    final isStateAdmin = currentUser?.role == UserRole.stateAdmin;
+    final canApproveReports = currentUser?.role?.canApproveReports == true;
     final isDemo = ref.watch(isDemoModeProvider);
 
-    // Permission Guard: Non-admins cannot view or approve the queue
-    if (!isStateAdmin) {
+    // Permission Guard: Only State Admins and District Leads can view/approve the queue
+    if (!canApproveReports) {
       return AppScaffold(
         title: 'State Admin Operations',
         child: Center(
@@ -437,23 +436,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             const SizedBox(height: 8),
 
             // Quick Access Card: Public Applications & Seeker Enquiries
-            Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: AppColors.saffronPrimary.withValues(alpha: 0.3)),
-              ),
-              color: AppColors.saffronContainer.withValues(alpha: 0.3),
-              child: ListTile(
-                leading: const Icon(Icons.inbox_outlined, color: AppColors.saffronDark, size: 28),
-                title: const Text('Public Applications (ଅନୁରୋଧ)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                subtitle: const Text('Review seeker enquiries and convert volunteers to coordinators', style: TextStyle(fontSize: 12)),
-                trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.saffronDark),
-                onTap: () => context.push(RoutePaths.adminApplications),
-              ),
-            ),
-            const SizedBox(height: 16),
-
             // Pending Reports List
             pendingReportsAsync.when(
               loading: () => const Padding(

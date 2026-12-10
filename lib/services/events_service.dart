@@ -26,6 +26,8 @@ import '../core/utils/app_logger.dart';
 import '../models/event_model.dart';
 import '../models/event_photo_model.dart';
 import 'auth_service.dart';
+import 'connectivity_service.dart';
+import 'offline_cache_service.dart';
 import 'storage_service.dart';
 import 'supabase_service.dart';
 
@@ -150,8 +152,39 @@ class EventsService {
     }
 
     // -------------------------------------------------------------------------
-    // 2. LIVE SUPABASE DATABASE PATH (Row Level Security enforced)
+    // 2. LIVE SUPABASE DATABASE PATH (with PWA Offline Cache Fallback)
     // -------------------------------------------------------------------------
+    final offlineCache = _ref.read(offlineCacheServiceProvider);
+    final isOffline = _ref.read(networkStateProvider) == NetworkState.offline;
+
+    List<EventModel> filterLocally(List<EventModel> source) {
+      var list = source.where((event) {
+        if (filter.district != null && filter.district != 'All Districts' && filter.district!.isNotEmpty) {
+          if (event.district != filter.district) return false;
+        }
+        if (filter.eventType != null && filter.eventType != 'All Types' && filter.eventType!.isNotEmpty) {
+          if (event.eventType != filter.eventType) return false;
+        }
+        if (filter.isUpcomingOnly == true && !event.isUpcoming) return false;
+        if (filter.isUpcomingOnly == false && event.isUpcoming) return false;
+        if (filter.searchQuery != null && filter.searchQuery!.trim().isNotEmpty) {
+          final q = filter.searchQuery!.trim().toLowerCase();
+          final matchTitle = event.title.toLowerCase().contains(q);
+          final matchVenue = event.venue.toLowerCase().contains(q);
+          final matchDistrict = event.district.toLowerCase().contains(q);
+          final matchOrg = event.organizerName?.toLowerCase().contains(q) ?? false;
+          if (!matchTitle && !matchVenue && !matchDistrict && !matchOrg) return false;
+        }
+        return true;
+      }).toList();
+      return list;
+    }
+
+    if (isOffline) {
+      final cached = await offlineCache.getCachedEvents();
+      if (cached.isNotEmpty) return filterLocally(cached);
+    }
+
     try {
       AppLogger.info('Fetching events from Supabase', 'EventsService');
 
@@ -168,6 +201,11 @@ class EventsService {
       final response = await query.order('event_date', ascending: true);
       final List<dynamic> data = response as List<dynamic>;
       var results = data.map((json) => EventModel.fromMap(json as Map<String, dynamic>)).toList();
+
+      if ((filter.district == null || filter.district == 'All Districts') &&
+          (filter.searchQuery == null || filter.searchQuery!.trim().isEmpty)) {
+        await offlineCache.cacheEvents(results);
+      }
 
       if (filter.isUpcomingOnly == true) {
         results = results.where((e) => e.isUpcoming).toList();
@@ -192,6 +230,10 @@ class EventsService {
       throw DatabaseFailure(e.message, code: e.code);
     } catch (e, stack) {
       AppLogger.error('Unexpected error fetching events', e, stack, 'EventsService');
+      final cached = await offlineCache.getCachedEvents();
+      if (cached.isNotEmpty) {
+        return filterLocally(cached);
+      }
       throw const DatabaseFailure('Unable to load events. Please check your network.');
     }
   }

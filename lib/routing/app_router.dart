@@ -22,8 +22,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../config/env.dart';
-import '../core/constants/app_constants.dart';
-import '../features/admin/presentation/admin_applications_screen.dart';
 import '../features/admin/presentation/admin_district_leads_screen.dart';
 import '../features/admin/presentation/admin_screen.dart';
 import '../features/admin/presentation/admin_users_screen.dart';
@@ -32,7 +30,6 @@ import '../features/auth/presentation/district_lead_status_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/signup_screen.dart';
 import '../features/auth/presentation/unapproved_access_screen.dart';
-import '../features/public/presentation/join_pssm_screen.dart';
 import '../features/centers/presentation/center_detail_screen.dart';
 import '../features/centers/presentation/center_form_screen.dart';
 import '../features/centers/presentation/centers_screen.dart';
@@ -50,16 +47,10 @@ import '../features/profile/presentation/id_card_screen.dart';
 import '../features/profile/presentation/my_profile_screen.dart';
 import '../features/splash/presentation/missing_configuration_screen.dart';
 import '../features/splash/presentation/splash_screen.dart';
-import '../features/materials/presentation/materials_catalogue_screen.dart';
-import '../features/materials/presentation/material_stock_screen.dart';
-import '../features/materials/presentation/material_request_form_screen.dart';
-import '../features/materials/presentation/material_requests_screen.dart';
-import '../features/materials/presentation/material_transactions_screen.dart';
 import '../models/app_user.dart';
 import '../models/center_model.dart';
 import '../models/district_model.dart';
 import '../models/event_model.dart';
-import '../models/material_model.dart';
 import '../models/prachar_report_model.dart';
 import '../services/auth_service.dart';
 import '../services/supabase_service.dart';
@@ -76,9 +67,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final isSignup = state.uri.path == RoutePaths.signup;
       final isUnapproved = state.uri.path == RoutePaths.unapproved;
       final isDistrictLeadStatus = state.uri.path == RoutePaths.districtLeadStatus;
-      final isJoin = state.uri.path == RoutePaths.join;
       final isRestricted = state.uri.path == RoutePaths.restricted;
       final isConfigMissing = state.uri.path == RoutePaths.configMissing;
+
+      final path = state.uri.path;
+      final isPublicDiscoveryRoute = path == RoutePaths.dashboard ||
+          path == RoutePaths.centers ||
+          path == RoutePaths.centerDetail ||
+          path == RoutePaths.events ||
+          path == RoutePaths.eventDetail ||
+          path == RoutePaths.districts ||
+          path == RoutePaths.districtDetail;
 
       // Allow missing configuration screen without redirect loops
       if (isConfigMissing) return null;
@@ -91,9 +90,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // Allow splash screen to execute its initial check uninterrupted
       if (isSplash) return null;
 
-      // Allow public "Join PSSM Odisha" screen without authentication
-      if (isJoin) return null;
-
       // Allow restricted screen without redirect loops
       if (isRestricted) return null;
 
@@ -103,8 +99,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       // When live Supabase is configured:
       if (Env.hasValidSupabaseCredentials) {
-        // If not authenticated and attempting to view protected pages, redirect to login:
-        if (!isAuthenticated && !isLogin && !isSignup) {
+        // Allow unauthenticated visitors on public discovery & auth routes;
+        // redirect protected coordinator/admin routes to login.
+        if (!isAuthenticated && !isLogin && !isSignup && !isPublicDiscoveryRoute) {
           return RoutePaths.login;
         }
 
@@ -176,10 +173,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return RoutePaths.restricted;
         }
 
-        if (state.uri.path == RoutePaths.adminApplications) {
-          final canViewApps = profile.isStateAdmin ||
-              (profile.isDistrictCoordinator && profile.canReviewDistrictApplications);
-          if (!canViewApps) {
+        if (state.uri.path == RoutePaths.adminUsers) {
+          // Both State Admins and approved District Leads (for Centre In-charge approvals) can access
+          if (!profile.canApproveCenterIncharges) {
             return RoutePaths.restricted;
           }
         } else if (state.uri.path == RoutePaths.adminDistrictLeads) {
@@ -188,8 +184,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             return RoutePaths.restricted;
           }
         } else {
-          // General admin routes (/admin, /admin/users) require State Administrator role
-          if (!profile.isStateAdmin) {
+          // General admin queue (/admin) requires State Admin or District Lead (canApproveReports)
+          if (profile.role?.canApproveReports != true) {
             return RoutePaths.restricted;
           }
         }
@@ -213,25 +209,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             !profile.isApproved ||
             (!profile.isStateAdmin && !profile.isDistrictCoordinator)) {
           return RoutePaths.restricted;
-        }
-      }
-
-      // -----------------------------------------------------------------------
-      // Phase 8 Materials Module Deactivation Guard:
-      // When AppConstants.materialsModuleEnabled is false:
-      // Redirect all material routes to the dashboard for EVERY role,
-      // including State Admin, so direct URLs cannot reach them.
-      // -----------------------------------------------------------------------
-      if (!AppConstants.materialsModuleEnabled) {
-        final path = state.uri.path;
-        if (path == RoutePaths.materials ||
-            path.startsWith('/materials') ||
-            path == '/material-stock' ||
-            path == '/material-requests' ||
-            path == '/material-request-new' ||
-            path == '/material-transactions' ||
-            path.startsWith('/material-')) {
-          return RoutePaths.dashboard;
         }
       }
 
@@ -266,12 +243,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.districtLeadStatus,
         builder: (context, state) => const DistrictLeadStatusScreen(),
-      ),
-
-      // 2b. Public "Join PSSM Odisha" Screen (No sign-in required)
-      GoRoute(
-        path: RoutePaths.join,
-        builder: (context, state) => const JoinPssmScreen(),
       ),
 
       // 2c. Access Restricted Screen (Direct URL bypass prevention)
@@ -426,64 +397,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const AdminScreen(),
       ),
 
-      // 8a. State Admin User Management & Coordinator Onboarding
+      // 8a. User Management & Centre In-charge Approvals
       GoRoute(
         path: RoutePaths.adminUsers,
         builder: (context, state) => const AdminUsersScreen(),
-      ),
-
-      // 8b. Core-Team Public Interest Applications Review
-      GoRoute(
-        path: RoutePaths.adminApplications,
-        builder: (context, state) => const AdminApplicationsScreen(),
       ),
 
       // 8c. State Admin District Lead Management Console
       GoRoute(
         path: RoutePaths.adminDistrictLeads,
         builder: (context, state) => const AdminDistrictLeadsScreen(),
-      ),
-
-      // 9. Materials, Literature & Distribution Management (Phase 8)
-      GoRoute(
-        path: RoutePaths.materials,
-        builder: (context, state) => const MaterialsCatalogueScreen(),
-      ),
-      GoRoute(
-        path: RoutePaths.materialStock,
-        builder: (context, state) => const MaterialStockScreen(),
-      ),
-      GoRoute(
-        path: RoutePaths.materialRequests,
-        builder: (context, state) => const MaterialRequestsScreen(),
-      ),
-      GoRoute(
-        path: RoutePaths.addMaterialRequest,
-        builder: (context, state) => MaterialRequestFormScreen(
-          initialMaterial: state.extra as MaterialModel?,
-        ),
-      ),
-      GoRoute(
-        path: RoutePaths.materialTransactions,
-        builder: (context, state) => const MaterialTransactionsScreen(),
-      ),
-
-      // Direct URL aliases for Phase 8 paths
-      GoRoute(
-        path: '/material-stock',
-        redirect: (context, state) => RoutePaths.materialStock,
-      ),
-      GoRoute(
-        path: '/material-requests',
-        redirect: (context, state) => RoutePaths.materialRequests,
-      ),
-      GoRoute(
-        path: '/material-request-new',
-        redirect: (context, state) => RoutePaths.addMaterialRequest,
-      ),
-      GoRoute(
-        path: '/material-transactions',
-        redirect: (context, state) => RoutePaths.materialTransactions,
       ),
     ],
 

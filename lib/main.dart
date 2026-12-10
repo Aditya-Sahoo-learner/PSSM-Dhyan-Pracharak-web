@@ -17,10 +17,13 @@
 // Do NOT edit without developer help.
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'config/env.dart';
 import 'core/constants/app_constants.dart';
+import 'core/localization/app_localizations.dart';
 import 'routing/app_router.dart';
+import 'services/auth_service.dart';
 import 'services/supabase_service.dart';
 import 'theme/app_theme.dart';
 
@@ -48,14 +51,32 @@ class PssmOdishaApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Listens to the declarative GoRouter instance:
     final router = ref.watch(appRouterProvider);
+    final appLang = ref.watch(appLanguageProvider);
+
+    // Sync initial language from signed-in user's profile preference
+    ref.listen(currentUserProfileProvider, (previous, next) {
+      final profile = next.valueOrNull;
+      if (profile != null && previous?.valueOrNull?.id != profile.id) {
+        ref.read(appLanguageProvider.notifier).syncFromProfile(profile.preferredLanguage);
+      }
+    });
 
     return MaterialApp.router(
-      // [CUSTOMIZE HERE] Application Window Title
       title: AppConstants.appName,
-      debugShowCheckedModeBanner: false, // Hides the debug banner for a clean look
-      theme: AppTheme.lightTheme, // Peaceful white & saffron Material 3 theme
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.lightTheme,
+      locale: appLang.locale,
+      supportedLocales: const [
+        Locale('en'),
+        Locale('or'),
+        Locale('hi'),
+      ],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       routerConfig: router,
     );
   }

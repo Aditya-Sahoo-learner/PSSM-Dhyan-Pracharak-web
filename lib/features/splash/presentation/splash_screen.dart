@@ -59,9 +59,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     final supabase = ref.read(supabaseClientProvider);
     final hasSession = supabase?.auth.currentSession != null;
 
-    // If live credentials are valid and user has no active session, go to login:
+    // If live credentials are valid and user has no active session, open Public Discovery Portal (`/`):
     if (Env.hasValidSupabaseCredentials && !hasSession && !isDemo) {
-      context.go(RoutePaths.login);
+      context.go(RoutePaths.dashboard);
     } else if (Env.hasValidSupabaseCredentials && hasSession && !isDemo) {
       // Check whether the coordinator account is approved before entering dashboard:
       try {

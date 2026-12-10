@@ -37,10 +37,8 @@ abstract class RoutePaths {
   static const String unapproved = '/unapproved'; // Access not yet approved screen
   static const String restricted = '/restricted'; // Unauthorized access attempt page
   static const String configMissing = '/config-missing'; // Missing backend configuration screen (release mode)
-  static const String join = '/join'; // Public "Join PSSM Odisha" interest registration (no sign-in required)
   static const String admin = '/admin'; // State Admin approval queue
-  static const String adminUsers = '/admin/users'; // State Admin user management & coordinator onboarding
-  static const String adminApplications = '/admin/applications'; // Core-team public applications review
+  static const String adminUsers = '/admin/users'; // User management & Centre In-charge approvals
   static const String adminDistrictLeads = '/admin/district-leads'; // State Admin District Lead management console
   static const String districtLeadStatus = '/district-lead/status'; // Candidate application status tracking page
 
@@ -49,11 +47,4 @@ abstract class RoutePaths {
   static const String districtDetail = '/districts/detail'; // District detail & centers
   static const String addDistrict = '/districts/new'; // Register district (State Admin)
   static const String editDistrict = '/districts/edit'; // Edit district details
-
-  // Phase 8: Materials & Distribution Management
-  static const String materials = '/materials'; // Materials & literature catalogue
-  static const String materialStock = '/materials/stock'; // District & center inventory stock levels
-  static const String materialRequests = '/materials/requests'; // Material requisitions & dispatch queue
-  static const String addMaterialRequest = '/materials/requests/new'; // Submit material requisition
-  static const String materialTransactions = '/materials/transactions'; // Movement audit trail
 }

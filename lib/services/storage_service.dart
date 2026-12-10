@@ -185,11 +185,11 @@ class StorageService {
       );
     }
 
-    // 2. Reject files larger than 5 MB
+    // 2. Reject files larger than 2 MB
     if (fileSizeBytes > AppConstants.maxPhotoFileSizeBytes) {
       final sizeMb = (fileSizeBytes / (1024 * 1024)).toStringAsFixed(1);
       return ImageValidationResult.failure(
-        'Photo is too large ($sizeMb MB). Maximum allowed size is 5 MB. (ଫଟୋ ସାଇଜ୍ ୫ MB ରୁ କମ୍ ହେବା ଆବଶ୍ୟକ)',
+        'Photo is too large ($sizeMb MB). Maximum allowed size is 2 MB. (ଫଟୋ ସାଇଜ୍ ୨ MB ରୁ କମ୍ ହେବା ଆବଶ୍ୟକ)',
       );
     }
 
@@ -235,6 +235,26 @@ class StorageService {
     });
   }
 
+  /// Ensures any image larger than `targetCompressedPhotoBytes` is compressed
+  /// (max 1280px dimension, ~300 KB) before upload.
+  Future<({Uint8List bytes, String ext})> _ensureCompressed(
+    Uint8List imageBytes,
+    String extension,
+  ) async {
+    if (imageBytes.lengthInBytes <= AppConstants.targetCompressedPhotoBytes) {
+      return (bytes: imageBytes, ext: extension);
+    }
+    try {
+      final compressed = await compressImage(
+        rawBytes: imageBytes,
+        originalExtension: extension,
+      );
+      return (bytes: compressed.bytes, ext: compressed.extension);
+    } catch (_) {
+      return (bytes: imageBytes, ext: extension);
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // 4. UPLOAD TO PRIVATE FIELD PRACHAR STORAGE
   // ---------------------------------------------------------------------------
@@ -267,15 +287,16 @@ class StorageService {
 
     // Live Supabase Storage Upload
     try {
+      final prepared = await _ensureCompressed(imageBytes, extension);
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final storagePath = '$authorId/$reportId/photo_${slotIndex}_$timestamp.$extension';
-      final mimeType = extension == 'png' ? 'image/png' : (extension == 'webp' ? 'image/webp' : 'image/jpeg');
+      final storagePath = '$authorId/$reportId/photo_${slotIndex}_$timestamp.${prepared.ext}';
+      final mimeType = prepared.ext == 'png' ? 'image/png' : (prepared.ext == 'webp' ? 'image/webp' : 'image/jpeg');
 
       AppLogger.info('Uploading photo to private bucket path: $storagePath', 'StorageService');
 
       await _client.storage.from(AppConstants.pracharPhotosBucket).uploadBinary(
             storagePath,
-            imageBytes,
+            prepared.bytes,
             fileOptions: FileOptions(
               contentType: mimeType,
               upsert: true,
@@ -524,7 +545,6 @@ class StorageService {
     final ext = (extension == 'png' || extension == 'webp') ? extension : 'jpg';
     final uuid = generateUuidV4();
     final storagePath = '$centerId/$uuid.$ext';
-    final mimeType = ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
 
     if (_isDemoMode || _client == null) {
       AppLogger.info('Demo Mode: Simulating center photo upload: $storagePath', 'StorageService');
@@ -533,16 +553,19 @@ class StorageService {
     }
 
     try {
-      AppLogger.info('Uploading center photo to private bucket: $storagePath', 'StorageService');
+      final prepared = await _ensureCompressed(imageBytes, ext);
+      final finalPath = '$centerId/$uuid.${prepared.ext}';
+      final finalMime = prepared.ext == 'png' ? 'image/png' : (prepared.ext == 'webp' ? 'image/webp' : 'image/jpeg');
+      AppLogger.info('Uploading center photo to private bucket: $finalPath', 'StorageService');
       await _client.storage.from(AppConstants.centerPhotosBucket).uploadBinary(
-            storagePath,
-            imageBytes,
+            finalPath,
+            prepared.bytes,
             fileOptions: FileOptions(
-              contentType: mimeType,
+              contentType: finalMime,
               upsert: true,
             ),
           );
-      return storagePath;
+      return finalPath;
     } on StorageException catch (e) {
       AppLogger.error('StorageException uploading center photo', e, null, 'StorageService');
       throw DatabaseFailure(
@@ -609,7 +632,6 @@ class StorageService {
     final ext = (extension == 'png' || extension == 'webp') ? extension : 'jpg';
     final uuid = generateUuidV4();
     final storagePath = '$eventId/$uuid.$ext';
-    final mimeType = ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
 
     if (_isDemoMode || _client == null) {
       AppLogger.info('Demo Mode: Simulating event photo upload: $storagePath', 'StorageService');
@@ -618,16 +640,19 @@ class StorageService {
     }
 
     try {
-      AppLogger.info('Uploading event photo to private bucket: $storagePath', 'StorageService');
+      final prepared = await _ensureCompressed(imageBytes, ext);
+      final finalPath = '$eventId/$uuid.${prepared.ext}';
+      final finalMime = prepared.ext == 'png' ? 'image/png' : (prepared.ext == 'webp' ? 'image/webp' : 'image/jpeg');
+      AppLogger.info('Uploading event photo to private bucket: $finalPath', 'StorageService');
       await _client.storage.from(AppConstants.eventPhotosBucket).uploadBinary(
-            storagePath,
-            imageBytes,
+            finalPath,
+            prepared.bytes,
             fileOptions: FileOptions(
-              contentType: mimeType,
+              contentType: finalMime,
               upsert: true,
             ),
           );
-      return storagePath;
+      return finalPath;
     } on StorageException catch (e) {
       AppLogger.error('StorageException uploading event photo', e, null, 'StorageService');
       throw DatabaseFailure(

@@ -92,6 +92,7 @@ enum UserRole {
   bool get canAccessAdminPanel => this == UserRole.stateAdmin;
   bool get canApproveReports => this == UserRole.stateAdmin || this == UserRole.districtCoordinator;
   bool get canManageCenters => this == UserRole.stateAdmin || this == UserRole.districtCoordinator;
+  bool get canApproveCenterIncharges => this == UserRole.stateAdmin || this == UserRole.districtCoordinator;
 
   /// Database string key used in PostgreSQL `profiles.role` column:
   String toDatabaseValue() {

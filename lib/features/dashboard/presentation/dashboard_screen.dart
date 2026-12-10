@@ -31,13 +31,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_dimensions.dart';
+import '../../../core/localization/app_localizations.dart';
 import '../../../models/user_role.dart';
 import '../../../routing/route_paths.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/district_lead_service.dart';
-import '../../../services/materials_service.dart';
 import '../../../services/prachar_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_scaffold.dart';
@@ -48,8 +47,14 @@ class DashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isDemo = ref.watch(isDemoModeProvider);
     final userProfileAsync = ref.watch(currentUserProfileProvider);
     final user = userProfileAsync.valueOrNull;
+
+    // Unauthenticated visitors see the Public Discovery Portal at `/`
+    if (user == null && !isDemo) {
+      return _buildPublicDiscoveryPortal(context, ref);
+    }
 
     final userName = user?.fullName ?? 'Coordinator';
     final userDistrict = user?.assignedDistrict ?? 'All Odisha (State Level)';
@@ -72,11 +77,6 @@ class DashboardScreen extends ConsumerWidget {
         ? (ref.watch(pendingDistrictLeadAppsCountProvider).valueOrNull ?? 0)
         : 0;
 
-    // Low-stock counter is strictly watched only when Phase 8 module is enabled
-    final lowStockCount = AppConstants.materialsModuleEnabled
-        ? (ref.watch(lowStockCountProvider).valueOrNull ?? 0)
-        : 0;
-
     return AppScaffold(
       // [CUSTOMIZE HERE] Top Bar Screen Title
       title: 'PSSM Odisha Dhyan Pracharak',
@@ -86,9 +86,6 @@ class DashboardScreen extends ConsumerWidget {
           ref.invalidate(pracharStatsProvider);
           if (isStateAdmin) {
             ref.invalidate(pendingDistrictLeadAppsCountProvider);
-          }
-          if (AppConstants.materialsModuleEnabled) {
-            ref.invalidate(lowStockCountProvider);
           }
         },
         child: ListView(
@@ -357,60 +354,6 @@ class DashboardScreen extends ConsumerWidget {
             ],
 
             // -------------------------------------------------------------------
-            // State Admin "Low-Stock Alert" Card (Phase 8 - Feature Flag Protected)
-            // -------------------------------------------------------------------
-            if (AppConstants.materialsModuleEnabled && isStateAdmin && lowStockCount > 0) ...[
-              Card(
-                color: Colors.red.shade50,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: Colors.red.shade400, width: 1.2),
-                ),
-                child: InkWell(
-                  onTap: () => context.go(RoutePaths.materialStock),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14.0),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: Colors.red.shade200,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(Icons.inventory_2_outlined, color: Colors.red.shade900, size: 24),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '$lowStockCount Material(s) Below Minimum Stock Level (ନ୍ୟୁନତମ ମହଜୁଦ ସୀମା)',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.red.shade900,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Tap to inspect inventory levels and replenish literature, caps, or banners.',
-                                style: TextStyle(fontSize: 12, color: Colors.brown.shade800),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(Icons.arrow_forward_ios, size: 14, color: Colors.red.shade900),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-
             // -------------------------------------------------------------------
             // [CUSTOMIZE HERE] Dynamic Monthly Metrics (Row 1)
             // -------------------------------------------------------------------
@@ -476,75 +419,139 @@ class DashboardScreen extends ConsumerWidget {
             // Role-Specific Operations & Services Section
             // -------------------------------------------------------------------
             _buildRoleSpecificOperations(context, userRole, isStateAdmin, userDistrict, user),
-            if (AppConstants.materialsModuleEnabled) ...[
-              const SizedBox(height: 8),
-              Row(
+            const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPublicDiscoveryPortal(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(appStringsProvider);
+    return AppScaffold(
+      title: s.appTitle,
+      showBackButton: false,
+      child: ListView(
+        padding: AppDimensions.screenPadding,
+        children: [
+          Card(
+            color: AppColors.saffronContainer,
+            child: Padding(
+              padding: AppDimensions.cardPadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: AppButton(
-                      label: 'Materials Catalogue',
-                      icon: Icons.library_books,
-                      isOutlined: true,
-                      onPressed: () => context.go(RoutePaths.materials),
+                  Text(
+                    s.portalHeadline,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.onSaffronContainer,
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: AppButton(
-                      label: 'Inventory Stock',
-                      icon: Icons.inventory_2,
-                      isOutlined: true,
-                      onPressed: () => context.go(RoutePaths.materialStock),
+                  const SizedBox(height: 6),
+                  Text(
+                    s.portalDescription,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      color: AppColors.onSaffronContainer,
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      AppButton(
+                        label: s.browseKendras,
+                        icon: Icons.temple_buddhist_rounded,
+                        onPressed: () => context.go(RoutePaths.centers),
+                      ),
+                      AppButton(
+                        label: s.upcomingEvents,
+                        icon: Icons.event_rounded,
+                        isOutlined: true,
+                        onPressed: () => context.go(RoutePaths.events),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-
-            const SizedBox(height: 20),
-
-            // Informational card summarizing Phase 8 Features (Controlled by flag)
-            if (AppConstants.materialsModuleEnabled) ...[
-              Container(
-                padding: const EdgeInsets.all(16.0),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceVariant,
-                  borderRadius: BorderRadius.circular(AppDimensions.radiusMedium),
-                  border: Border.all(color: AppColors.outlineVariant),
-                ),
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.check_circle_rounded, color: AppColors.meditationGreen, size: 20),
-                        SizedBox(width: 8),
-                        Text(
-                          'Phase 8: Materials & Distribution Active',
-                          style: TextStyle(
-                            fontSize: 14.0,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 6),
-                    Text(
-                      '• Meditation books, pamphlets, caps, posters, and banners catalogue.\n'
-                      '• Multi-tier inventory tracking across State HQ, District, and Kendras.\n'
-                      '• Non-negative stock enforced atomically via PostgreSQL RPCs.\n'
-                      '• Requisitions approval queue and dispatch/receipt confirmation workflow.\n'
-                      '• Low-stock alert cards and permanent movement audit logging.',
-                      style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.45),
-                    ),
-                  ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _buildMetricCard(
+                  title: 'Dhyana Kendras',
+                  value: 'Explore',
+                  subtitle: 'Active meditation centers',
+                  icon: Icons.temple_buddhist_rounded,
+                  color: AppColors.saffronPrimary,
+                  onTap: () => context.go(RoutePaths.centers),
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _buildMetricCard(
+                  title: '30 Districts',
+                  value: 'Odisha',
+                  subtitle: 'District-wise directory',
+                  icon: Icons.map_rounded,
+                  color: AppColors.meditationGreen,
+                  onTap: () => context.go(RoutePaths.districts),
+                ),
+              ),
             ],
-          ],
-        ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            color: AppColors.surfaceLight,
+            child: Padding(
+              padding: AppDimensions.cardPadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Are you a Pyramid Master or Coordinator?',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Sign in or register to submit field Prachar reports, manage your Kendra, or coordinate district activities.',
+                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppButton(
+                          label: 'Coordinator Sign In',
+                          icon: Icons.login_rounded,
+                          onPressed: () => context.go(RoutePaths.login),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: AppButton(
+                          label: 'Sign Up',
+                          icon: Icons.person_add_alt_1_rounded,
+                          isOutlined: true,
+                          onPressed: () => context.go(RoutePaths.signup),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -647,10 +654,10 @@ class DashboardScreen extends ConsumerWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: AppButton(
-                  label: 'Public Inquiries',
-                  icon: Icons.inbox,
+                  label: 'District Leads',
+                  icon: Icons.verified_user,
                   isOutlined: true,
-                  onPressed: () => context.go(RoutePaths.adminApplications),
+                  onPressed: () => context.go(RoutePaths.adminDistrictLeads),
                 ),
               ),
             ],
@@ -793,6 +800,13 @@ class DashboardScreen extends ConsumerWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          AppButton(
+            label: 'Approve & Assign Centre In-charges',
+            icon: Icons.manage_accounts,
+            isOutlined: true,
+            onPressed: () => context.go(RoutePaths.adminUsers),
           ),
         ],
       );

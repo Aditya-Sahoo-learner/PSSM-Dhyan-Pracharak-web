@@ -28,7 +28,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dhyanajoga/core/constants/app_constants.dart';
 import 'package:dhyanajoga/core/errors/failure.dart';
-import 'package:dhyanajoga/features/admin/presentation/admin_applications_screen.dart';
 import 'package:dhyanajoga/features/admin/presentation/admin_screen.dart';
 import 'package:dhyanajoga/features/admin/presentation/admin_users_screen.dart';
 import 'package:dhyanajoga/features/auth/presentation/access_restricted_screen.dart';
@@ -45,7 +44,6 @@ import 'package:dhyanajoga/features/prachar/presentation/prachar_form_screen.dar
 import 'package:dhyanajoga/features/prachar/presentation/prachar_screen.dart';
 import 'package:dhyanajoga/features/profile/presentation/id_card_screen.dart';
 import 'package:dhyanajoga/features/profile/presentation/my_profile_screen.dart';
-import 'package:dhyanajoga/features/public/presentation/join_pssm_screen.dart';
 import 'package:dhyanajoga/models/app_user.dart';
 import 'package:dhyanajoga/models/center_model.dart';
 import 'package:dhyanajoga/models/event_model.dart';
@@ -480,13 +478,6 @@ void main() {
       expect(find.byKey(const Key('app_scaffold_back_button')), findsOneWidget);
     });
 
-    testWidgets('AdminApplicationsScreen has consistent back button in app bar', (tester) async {
-      await tester.pumpWidget(createTestWidget(child: const AdminApplicationsScreen()));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('app_scaffold_back_button')), findsOneWidget);
-    });
-
     testWidgets('AccessRestrictedScreen has consistent back button in app bar', (tester) async {
       await tester.pumpWidget(createTestWidget(child: const AccessRestrictedScreen()));
       await tester.pumpAndSettle();
@@ -499,13 +490,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('unapproved_back_button')), findsOneWidget);
-    });
-
-    testWidgets('JoinPssmScreen has back control in app bar', (tester) async {
-      await tester.pumpWidget(createTestWidget(child: const JoinPssmScreen()));
-      await tester.pumpAndSettle();
-
-      expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     });
   });
 

@@ -111,13 +111,13 @@ abstract class AppConstants {
   // [CUSTOMIZE HERE] Field Prachar Photo Upload Rules
   // ---------------------------------------------------------------------------
   // Maximum number of evidence photos allowed per outreach report:
-  static const int maxPracharPhotos = 3;
+  static const int maxPracharPhotos = 5;
 
-  // Maximum file size before compression (5 MB limit to protect mobile memory):
-  static const int maxPhotoFileSizeBytes = 5 * 1024 * 1024; // 5 MB
+  // Maximum file size before compression (2 MB bucket limit):
+  static const int maxPhotoFileSizeBytes = 2 * 1024 * 1024; // 2 MB
 
-  // Target compressed file size (500 KB limit for fast mobile sync):
-  static const int targetCompressedPhotoBytes = 500 * 1024; // 500 KB
+  // Target compressed file size (300 KB limit for fast rural 4G/2G sync):
+  static const int targetCompressedPhotoBytes = 300 * 1024; // 300 KB
 
   // Max image dimension in pixels (maintains sharp evidence while reducing bytes):
   static const int maxPhotoDimensionPixels = 1280;

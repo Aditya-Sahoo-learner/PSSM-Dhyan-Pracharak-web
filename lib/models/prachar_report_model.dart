@@ -37,6 +37,7 @@ class PracharReportModel {
   final List<String> photoUrls;
   final String status;
   final String? adminComment;
+  final DateTime? approvedAt;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -58,6 +59,7 @@ class PracharReportModel {
     this.photoUrls = const [],
     this.status = AppConstants.reportDraft,
     this.adminComment,
+    this.approvedAt,
     this.createdAt,
     this.updatedAt,
   });
@@ -67,6 +69,10 @@ class PracharReportModel {
   bool get isApproved => status == AppConstants.reportApproved;
   bool get needsCorrection => status == AppConstants.reportNeedsCorrection;
   bool get isRejected => status == AppConstants.reportRejected;
+  bool get isWithin24hEditWindow =>
+      isApproved &&
+      approvedAt != null &&
+      DateTime.now().toUtc().isBefore(approvedAt!.toUtc().add(const Duration(hours: 24)));
 
   /// Human-friendly formatted date string (e.g. "15 Nov 2026")
   String get formattedDate => DateFormat('dd MMM yyyy').format(activityDate);
@@ -108,6 +114,7 @@ class PracharReportModel {
       photoUrls: photos,
       status: map['status'] as String? ?? AppConstants.reportDraft,
       adminComment: map['admin_comment'] as String?,
+      approvedAt: map['approved_at'] != null ? DateTime.tryParse(map['approved_at'] as String) : null,
       createdAt: map['created_at'] != null ? DateTime.tryParse(map['created_at'] as String) : null,
       updatedAt: map['updated_at'] != null ? DateTime.tryParse(map['updated_at'] as String) : null,
     );
@@ -152,6 +159,7 @@ class PracharReportModel {
     List<String>? photoUrls,
     String? status,
     String? adminComment,
+    DateTime? approvedAt,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -173,6 +181,7 @@ class PracharReportModel {
       photoUrls: photoUrls ?? this.photoUrls,
       status: status ?? this.status,
       adminComment: adminComment ?? this.adminComment,
+      approvedAt: approvedAt ?? this.approvedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

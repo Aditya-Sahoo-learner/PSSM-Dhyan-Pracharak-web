@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_dimensions.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../models/user_role.dart';
 
 /// ==============================================================================
@@ -21,7 +23,7 @@ import '../../models/user_role.dart';
 /// Safe to customize badge colors or padding.
 /// ==============================================================================
 
-class RoleBadge extends StatelessWidget {
+class RoleBadge extends ConsumerWidget {
   final UserRole? role;
   final bool showOdia;
 
@@ -32,7 +34,8 @@ class RoleBadge extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(appStringsProvider);
     Color bg;
     Color fg;
     String label;
@@ -45,7 +48,7 @@ class RoleBadge extends StatelessWidget {
       fg = const Color(0xFF616161); // Medium grey text
       label = showOdia ? 'Pending Approval • ଅନୁମୋଦନ ବାକି' : 'Pending Approval';
     } else {
-      label = showOdia ? '${role!.displayName} • ${role!.odiaLabel}' : role!.displayName;
+      label = s.roleLabel(role!);
       switch (role!) {
         case UserRole.stateAdmin:
           bg = const Color(0xFFFFEBEE); // Soft red background

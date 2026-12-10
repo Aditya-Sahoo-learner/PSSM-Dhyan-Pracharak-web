@@ -10,6 +10,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  shared_preferences: ^2.3.0
 
   # State Management (Production-grade, reactive, easily testable)
   flutter_riverpod: ^2.5.1
@@ -24,7 +27,7 @@ dependencies:
   supabase_flutter: ^2.5.6
 
   # Internationalization & date formatting
-  intl: ^0.19.0
+  intl: ^0.20.3
 
   # Camera & Gallery image selection for field report photos (Android & Web PWA)
   image_picker: ^1.2.4

@@ -25,6 +25,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_dimensions.dart';
+import '../../../core/localization/app_localizations.dart';
 import '../../../models/prachar_report_model.dart';
 import '../../../models/user_role.dart';
 import '../../../routing/route_paths.dart';
@@ -321,39 +322,34 @@ class _PracharScreenState extends ConsumerState<PracharScreen> {
   Widget _buildReportCard(PracharReportModel report, dynamic currentUser) {
     final currentUserId = currentUser?.id as String? ?? '';
     final isAuthor = report.authorId == currentUserId || currentUserId == 'demo-volunteer-001';
-    final canEdit = isAuthor && (report.isDraft || report.needsCorrection);
+    final canEdit = isAuthor && (report.isDraft || report.needsCorrection || report.isWithin24hEditWindow);
 
-    // Status styling
+    final s = ref.watch(appStringsProvider);
+    final statusLabel = s.reportStatusLabel(report.status);
     Color statusBg;
     Color statusColor;
-    String statusLabel;
 
     switch (report.status) {
       case AppConstants.reportApproved:
         statusBg = AppColors.meditationGreen.withValues(alpha: 0.12);
         statusColor = AppColors.meditationGreen;
-        statusLabel = 'Approved (ଅନୁମୋଦିତ)';
         break;
       case AppConstants.reportSubmitted:
         statusBg = AppColors.saffronContainer;
         statusColor = AppColors.saffronPrimary;
-        statusLabel = 'Pending Review (ପଠାଯାଇଛି)';
         break;
       case AppConstants.reportNeedsCorrection:
         statusBg = AppColors.errorContainer;
         statusColor = AppColors.alertError;
-        statusLabel = 'Needs Correction (ସଂଶୋଧନ)';
         break;
       case AppConstants.reportRejected:
         statusBg = AppColors.errorContainer;
         statusColor = AppColors.alertError;
-        statusLabel = 'Rejected (ଅଗ୍ରାହ୍ୟ)';
         break;
       case AppConstants.reportDraft:
       default:
         statusBg = Colors.grey.withValues(alpha: 0.15);
         statusColor = AppColors.textSecondary;
-        statusLabel = 'Draft (ଖସଡ଼ା)';
         break;
     }
 
@@ -533,7 +529,11 @@ class _PracharScreenState extends ConsumerState<PracharScreen> {
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
                   icon: const Icon(Icons.edit, size: 16),
-                  label: Text(report.needsCorrection ? 'Edit & Resubmit' : 'Edit Draft'),
+                  label: Text(
+                    report.isWithin24hEditWindow
+                        ? 'Edit (24h window)'
+                        : (report.needsCorrection ? 'Edit & Resubmit' : 'Edit Draft'),
+                  ),
                   onPressed: () {
                     context.push(RoutePaths.editPrachar, extra: report);
                   },

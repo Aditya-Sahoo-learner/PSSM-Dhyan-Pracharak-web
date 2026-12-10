@@ -34,6 +34,8 @@ import '../../../models/user_role.dart';
 import '../../../routing/route_paths.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/centers_service.dart';
+import '../../../services/connectivity_service.dart';
+import '../../../services/offline_cache_service.dart';
 import '../../../services/prachar_service.dart';
 import '../../../services/storage_service.dart';
 import '../../../shared/widgets/app_button.dart';
@@ -363,12 +365,27 @@ class _PracharFormScreenState extends ConsumerState<PracharFormScreen> {
       return;
     }
 
+    // Mandatory photo proof check when submitting for review (drafts allow 0 photos)
+    final hasAnyPhoto = _photoSlots.any(
+      (s) => s.localBytes != null || (s.existingStoragePath != null && s.existingStoragePath!.isNotEmpty),
+    );
+    if (submitForApproval && !hasAnyPhoto) {
+      setState(() {
+        _errorMessage =
+            'At least 1 photo proof is required to submit a Prachar report. You can still save as a Draft without photos.';
+      });
+      return;
+    }
+
     setState(() {
       _isSaving = true;
       _errorMessage = null;
     });
 
-    final targetStatus = submitForApproval ? AppConstants.reportSubmitted : AppConstants.reportDraft;
+    final hasNewLocalPhotos = _photoSlots.any((s) => s.localBytes != null);
+    final initialStatus = (submitForApproval && hasNewLocalPhotos)
+        ? AppConstants.reportDraft
+        : (submitForApproval ? AppConstants.reportSubmitted : AppConstants.reportDraft);
 
     final reportBase = PracharReportModel(
       id: widget.initialReport?.id ?? '',
@@ -385,9 +402,33 @@ class _PracharFormScreenState extends ConsumerState<PracharFormScreen> {
       literatureDistributed: literature,
       summary: _summaryController.text.trim().isEmpty ? null : _summaryController.text.trim(),
       photoUrls: widget.initialReport?.photoUrls ?? const [],
-      status: targetStatus,
+      status: initialStatus,
       adminComment: widget.initialReport?.adminComment,
+      approvedAt: widget.initialReport?.approvedAt,
     );
+
+    final isOffline = ref.read(networkStateProvider) == NetworkState.offline;
+    if (isOffline && !_isEditing) {
+      final localPhotos = _photoSlots
+          .where((s) => s.localBytes != null)
+          .map((s) => (bytes: s.localBytes!, extension: s.localExtension ?? 'jpg'))
+          .toList();
+      await ref.read(offlinePracharQueueProvider.notifier).enqueueReport(
+            report: reportBase,
+            targetStatus: submitForApproval ? AppConstants.reportSubmitted : AppConstants.reportDraft,
+            localPhotos: localPhotos,
+          );
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Working offline: report saved to local queue and will sync when online.'),
+          backgroundColor: AppColors.saffronDark,
+        ),
+      );
+      context.go(RoutePaths.prachar);
+      return;
+    }
 
     try {
       final pracharService = ref.read(pracharServiceProvider);
@@ -439,10 +480,12 @@ class _PracharFormScreenState extends ConsumerState<PracharFormScreen> {
       }
       _deletedPhotoPaths.clear();
 
-      // Step 4: Update report with final photo storage paths if changed
-      if (updatedPhotoUrls.toString() != savedReport.photoUrls.toString()) {
+      // Step 4: Update report with final photo storage paths and/or target submitted status
+      final finalStatus = submitForApproval ? AppConstants.reportSubmitted : AppConstants.reportDraft;
+      if (updatedPhotoUrls.toString() != savedReport.photoUrls.toString() ||
+          savedReport.status != finalStatus) {
         savedReport = await pracharService.updateReport(
-          savedReport.copyWith(photoUrls: updatedPhotoUrls),
+          savedReport.copyWith(photoUrls: updatedPhotoUrls, status: finalStatus),
         );
       }
 
@@ -454,7 +497,7 @@ class _PracharFormScreenState extends ConsumerState<PracharFormScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(submitForApproval
-              ? 'Prachar report submitted for State Admin review!'
+              ? 'Prachar report submitted for District Lead / State Admin review!'
               : 'Report saved as draft.'),
           backgroundColor: AppColors.saffronPrimary,
         ),
@@ -516,7 +559,7 @@ class _PracharFormScreenState extends ConsumerState<PracharFormScreen> {
         );
       }
 
-      if (isAuthor && widget.initialReport!.isApproved) {
+      if (isAuthor && widget.initialReport!.isApproved && !widget.initialReport!.isWithin24hEditWindow) {
         return AppScaffold(
           title: 'Report Approved',
           child: Center(

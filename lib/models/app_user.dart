@@ -291,6 +291,7 @@ class AppUser {
   bool get canManageDistricts => isStateAdmin || isApprovedDistrictCoordinator;
   bool get canCreateCenters => isStateAdmin || isApprovedDistrictCoordinator;
   bool get canAssignIncharge => isStateAdmin || isApprovedDistrictCoordinator;
+  bool get canApproveCenterIncharges => isStateAdmin || isApprovedDistrictCoordinator;
 
   // ---------------------------------------------------------------------------
   // [CUSTOMIZE HERE] Demo Profiles for Offline & Preview Testing

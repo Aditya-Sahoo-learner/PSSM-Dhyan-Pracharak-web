@@ -28,6 +28,8 @@ import '../models/center_photo_model.dart';
 import '../models/user_role.dart';
 import 'admin_user_service.dart';
 import 'auth_service.dart';
+import 'connectivity_service.dart';
+import 'offline_cache_service.dart';
 import 'storage_service.dart';
 import 'supabase_service.dart';
 
@@ -251,8 +253,50 @@ class CentersService {
     }
 
     // -------------------------------------------------------------------------
-    // 2. LIVE SUPABASE DATABASE PATH (Row Level Security strictly enforced)
+    // 2. LIVE SUPABASE DATABASE PATH (with PWA Offline Cache Fallback)
     // -------------------------------------------------------------------------
+    final offlineCache = _ref.read(offlineCacheServiceProvider);
+    final isOffline = _ref.read(networkStateProvider) == NetworkState.offline;
+
+    List<CenterModel> filterLocally(List<CenterModel> source) {
+      var list = source.where((center) {
+        if (filter.district != null && filter.district != 'All Districts' && filter.district!.isNotEmpty) {
+          if (center.district.toLowerCase() != filter.district!.toLowerCase()) return false;
+        }
+        if (filter.block != null && filter.block!.isNotEmpty && filter.block != 'All Blocks') {
+          if (center.block?.toLowerCase() != filter.block!.toLowerCase()) return false;
+        }
+        if (filter.centerType != null && filter.centerType!.isNotEmpty && filter.centerType != 'All Types') {
+          if (center.centerType != filter.centerType) return false;
+        }
+        if (filter.status != null && filter.status != 'all' && filter.status!.isNotEmpty) {
+          if (center.status != filter.status) return false;
+        }
+        if (filter.searchQuery != null && filter.searchQuery!.trim().isNotEmpty) {
+          final q = filter.searchQuery!.trim().toLowerCase();
+          final matchName = center.name.toLowerCase().contains(q);
+          final matchCode = center.code?.toLowerCase().contains(q) ?? false;
+          final matchDistrict = center.district.toLowerCase().contains(q);
+          final matchBlock = center.block?.toLowerCase().contains(q) ?? false;
+          final matchVillage = center.villageOrCity?.toLowerCase().contains(q) ?? false;
+          final matchAddress = center.address?.toLowerCase().contains(q) ?? false;
+          if (!matchName && !matchCode && !matchDistrict && !matchBlock && !matchVillage && !matchAddress) {
+            return false;
+          }
+        }
+        return true;
+      }).toList();
+      if (filter.sortAlphabetical) {
+        list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      }
+      return list;
+    }
+
+    if (isOffline) {
+      final cached = await offlineCache.getCachedCenters();
+      if (cached.isNotEmpty) return filterLocally(cached);
+    }
+
     try {
       AppLogger.info('Fetching centers from Supabase', 'CentersService');
 
@@ -284,6 +328,11 @@ class CentersService {
       final List<dynamic> data = response as List<dynamic>;
       var results = data.map((json) => CenterModel.fromMap(json as Map<String, dynamic>)).toList();
 
+      if ((filter.district == null || filter.district == 'All Districts') &&
+          (filter.searchQuery == null || filter.searchQuery!.trim().isEmpty)) {
+        await offlineCache.cacheCenters(results);
+      }
+
       // Client-side text search across combined text fields for instant responsiveness
       if (filter.searchQuery != null && filter.searchQuery!.trim().isNotEmpty) {
         final q = filter.searchQuery!.trim().toLowerCase();
@@ -308,6 +357,10 @@ class CentersService {
       throw DatabaseFailure(e.message, code: e.code);
     } catch (e, stack) {
       AppLogger.error('Unexpected error fetching centers', e, stack, 'CentersService');
+      final cached = await offlineCache.getCachedCenters();
+      if (cached.isNotEmpty) {
+        return filterLocally(cached);
+      }
       throw const DatabaseFailure('Unable to load centers. Please check your network connection.');
     }
   }

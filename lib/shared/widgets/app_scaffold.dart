@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/utils/responsive_utils.dart';
 import '../../models/app_user.dart';
 import '../../routing/route_paths.dart';
@@ -80,10 +81,16 @@ class AppScaffold extends ConsumerWidget {
   // ---------------------------------------------------------------------------
   // Purpose: Determines which bottom navigation icon should light up as active
   // based on the current web URL / screen location.
-  int _calculateSelectedIndex(BuildContext context) {
+  int _calculateSelectedIndex(BuildContext context, {bool isPublic = false}) {
     try {
       if (GoRouter.maybeOf(context) == null) return 0;
       final location = GoRouterState.of(context).uri.toString();
+      if (isPublic) {
+        if (location.startsWith(RoutePaths.centers)) return 1;
+        if (location.startsWith(RoutePaths.events)) return 2;
+        if (location.startsWith(RoutePaths.districts)) return 3;
+        return 0;
+      }
       if (location.startsWith(RoutePaths.centers)) return 1;
       if (location.startsWith(RoutePaths.prachar)) return 2;
       if (location.startsWith(RoutePaths.events)) return 3;
@@ -95,7 +102,24 @@ class AppScaffold extends ConsumerWidget {
   }
 
   // Purpose: Navigates to the appropriate section when a bottom tab is tapped.
-  void _onItemTapped(int index, BuildContext context) {
+  void _onItemTapped(int index, BuildContext context, {bool isPublic = false}) {
+    if (isPublic) {
+      switch (index) {
+        case 0:
+          context.go(RoutePaths.dashboard);
+          break;
+        case 1:
+          context.go(RoutePaths.centers);
+          break;
+        case 2:
+          context.go(RoutePaths.events);
+          break;
+        case 3:
+          context.go(RoutePaths.districts);
+          break;
+      }
+      return;
+    }
     switch (index) {
       case 0:
         context.go(RoutePaths.dashboard);
@@ -117,11 +141,15 @@ class AppScaffold extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selectedIndex = _calculateSelectedIndex(context);
-    final isMobile = ResponsiveUtils.isMobile(context);
-    final netState = ref.watch(networkStateProvider);
+    final isDemo = ref.watch(isDemoModeProvider);
     final userProfileAsync = ref.watch(currentUserProfileProvider);
     final currentUser = userProfileAsync.valueOrNull;
+    final isPublicVisitor = currentUser == null && !isDemo;
+    final selectedIndex = _calculateSelectedIndex(context, isPublic: isPublicVisitor);
+    final isMobile = ResponsiveUtils.isMobile(context);
+    final netState = ref.watch(networkStateProvider);
+    final s = ref.watch(appStringsProvider);
+    final currentLang = ref.watch(appLanguageProvider);
 
     final shouldShowBack = showBackButton ?? !_isDashboardLocation(context);
     Widget? effectiveLeading = leading;
@@ -188,13 +216,70 @@ class AppScaffold extends ConsumerWidget {
               ref.read(networkStateProvider.notifier).toggleOfflineSimulator();
             },
           ),
+          // 3-Language Switcher (EN / ଓଡ଼ିଆ / हिन्दी)
+          PopupMenuButton<AppLanguage>(
+            tooltip: s.languageLabel,
+            initialValue: currentLang,
+            onSelected: (lang) => ref.read(appLanguageProvider.notifier).setLanguage(lang),
+            itemBuilder: (context) => AppLanguage.values
+                .map(
+                  (lang) => PopupMenuItem<AppLanguage>(
+                    value: lang,
+                    child: Row(
+                      children: [
+                        if (lang == currentLang)
+                          const Icon(Icons.check, size: 16, color: AppColors.saffronPrimary)
+                        else
+                          const SizedBox(width: 16),
+                        const SizedBox(width: 8),
+                        Text(lang.displayName),
+                      ],
+                    ),
+                  ),
+                )
+                .toList(),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.saffronContainer.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.translate_rounded, size: 15, color: AppColors.saffronDark),
+                    const SizedBox(width: 4),
+                    Text(
+                      currentLang.shortLabel,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.saffronDark,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (isPublicVisitor)
+            TextButton.icon(
+              onPressed: () => context.go(RoutePaths.login),
+              icon: const Icon(Icons.login_rounded, size: 18, color: AppColors.saffronPrimary),
+              label: Text(
+                s.signIn,
+                style: const TextStyle(color: AppColors.saffronPrimary, fontWeight: FontWeight.w600),
+              ),
+            ),
           if (actions != null) ...actions!,
           const SizedBox(width: 8),
         ],
       ),
 
       // Left slide-out navigation menu
-      drawer: _buildAppDrawer(context, ref, currentUser),
+      drawer: _buildAppDrawer(context, ref, currentUser, isPublicVisitor: isPublicVisitor),
 
       // Main content body with offline banner at the very top
       body: Column(
@@ -222,34 +307,57 @@ class AppScaffold extends ConsumerWidget {
       bottomNavigationBar: isMobile
           ? NavigationBar(
               selectedIndex: selectedIndex,
-              onDestinationSelected: (idx) => _onItemTapped(idx, context),
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.dashboard_outlined),
-                  selectedIcon: Icon(Icons.dashboard_rounded),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.temple_buddhist_outlined),
-                  selectedIcon: Icon(Icons.temple_buddhist_rounded),
-                  label: 'Kendras',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.campaign_outlined),
-                  selectedIcon: Icon(Icons.campaign_rounded),
-                  label: 'Prachar',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.event_outlined),
-                  selectedIcon: Icon(Icons.event_rounded),
-                  label: 'Events',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.groups_outlined),
-                  selectedIcon: Icon(Icons.groups_rounded),
-                  label: 'People',
-                ),
-              ],
+              onDestinationSelected: (idx) => _onItemTapped(idx, context, isPublic: isPublicVisitor),
+              destinations: isPublicVisitor
+                  ? [
+                      NavigationDestination(
+                        icon: const Icon(Icons.explore_outlined),
+                        selectedIcon: const Icon(Icons.explore_rounded),
+                        label: s.navDiscover,
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.temple_buddhist_outlined),
+                        selectedIcon: const Icon(Icons.temple_buddhist_rounded),
+                        label: s.navKendras,
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.event_outlined),
+                        selectedIcon: const Icon(Icons.event_rounded),
+                        label: s.navEvents,
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.map_outlined),
+                        selectedIcon: const Icon(Icons.map_rounded),
+                        label: s.navDistricts,
+                      ),
+                    ]
+                  : [
+                      NavigationDestination(
+                        icon: const Icon(Icons.dashboard_outlined),
+                        selectedIcon: const Icon(Icons.dashboard_rounded),
+                        label: s.navHome,
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.temple_buddhist_outlined),
+                        selectedIcon: const Icon(Icons.temple_buddhist_rounded),
+                        label: s.navKendras,
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.campaign_outlined),
+                        selectedIcon: const Icon(Icons.campaign_rounded),
+                        label: s.navPrachar,
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.event_outlined),
+                        selectedIcon: const Icon(Icons.event_rounded),
+                        label: s.navEvents,
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.groups_outlined),
+                        selectedIcon: const Icon(Icons.groups_rounded),
+                        label: s.navPeople,
+                      ),
+                    ],
             )
           : null,
       floatingActionButton: floatingActionButton,
@@ -259,10 +367,20 @@ class AppScaffold extends ConsumerWidget {
   // ---------------------------------------------------------------------------
   // [CUSTOMIZE HERE] Left Side Navigation Drawer
   // ---------------------------------------------------------------------------
-  Widget _buildAppDrawer(BuildContext context, WidgetRef ref, AppUser? currentUser) {
+  Widget _buildAppDrawer(
+    BuildContext context,
+    WidgetRef ref,
+    AppUser? currentUser, {
+    bool isPublicVisitor = false,
+  }) {
+    final s = ref.watch(appStringsProvider);
     final effectiveRole = currentUser?.role;
-    final displayName = currentUser?.fullName ?? 'PSSM Coordinator';
-    final subtitle = currentUser?.email ?? 'PSSM Odisha';
+    final displayName = isPublicVisitor
+        ? s.appTitle
+        : (currentUser?.fullName ?? 'PSSM Coordinator');
+    final subtitle = isPublicVisitor
+        ? s.publicPortalSubtitle
+        : (currentUser?.email ?? s.appTitle);
 
     return Drawer(
       backgroundColor: AppColors.surfaceLight,
@@ -357,15 +475,17 @@ class AppScaffold extends ConsumerWidget {
             },
           ),
 
-          // Menu Option: Prachar & Reports
-          ListTile(
-            leading: const Icon(Icons.campaign_outlined, color: AppColors.saffronPrimary),
-            title: const Text('Prachar & Reports'),
-            onTap: () {
-              Navigator.pop(context);
-              context.go(RoutePaths.prachar);
-            },
-          ),
+          // Menu Option: Prachar & Reports (Coordinators & Volunteers only)
+          if (!isPublicVisitor) ...[
+            ListTile(
+              leading: const Icon(Icons.campaign_outlined, color: AppColors.saffronPrimary),
+              title: const Text('Prachar & Reports'),
+              onTap: () {
+                Navigator.pop(context);
+                context.go(RoutePaths.prachar);
+              },
+            ),
+          ],
 
           // Menu Option: Events & Workshops
           ListTile(
@@ -377,107 +497,57 @@ class AppScaffold extends ConsumerWidget {
             },
           ),
 
-          // Menu Option: Masters & Volunteers
-          ListTile(
-            leading: const Icon(Icons.people_outline, color: AppColors.saffronPrimary),
-            title: const Text('Masters & Volunteers'),
-            onTap: () {
-              Navigator.pop(context);
-              context.go(RoutePaths.people);
-            },
-          ),
-
-          // Menu Option: My Profile
-          ListTile(
-            leading: const Icon(Icons.person_outline, color: AppColors.saffronPrimary),
-            title: const Text('My Profile (ପ୍ରୋଫାଇଲ୍)'),
-            subtitle: const Text('Edit personal details & seva info'),
-            onTap: () {
-              Navigator.pop(context);
-              context.go(RoutePaths.profile);
-            },
-          ),
-
-          // Menu Option: My PSSM ID Card
-          ListTile(
-            leading: const Icon(Icons.badge_outlined, color: AppColors.saffronPrimary),
-            title: const Text('My PSSM ID Card (ପରିଚୟ ପତ୍ର)'),
-            subtitle: const Text('Digital member identity card'),
-            onTap: () {
-              Navigator.pop(context);
-              context.go(RoutePaths.idCard);
-            },
-          ),
-
-          // -------------------------------------------------------------------
-          // Phase 8: Materials, Literature & Distribution Area
-          // Controlled by feature flag AppConstants.materialsModuleEnabled
-          // -------------------------------------------------------------------
-          if (AppConstants.materialsModuleEnabled) ...[
-            const Divider(),
+          if (!isPublicVisitor) ...[
+            // Menu Option: Masters & Volunteers
             ListTile(
-              leading: const Icon(Icons.library_books_outlined, color: AppColors.saffronPrimary),
-              title: const Text('Materials Catalogue (ସାମଗ୍ରୀ)'),
-              subtitle: const Text('Books, pamphlets, caps, banners'),
+              leading: const Icon(Icons.people_outline, color: AppColors.saffronPrimary),
+              title: const Text('Masters & Volunteers'),
               onTap: () {
                 Navigator.pop(context);
-                context.go(RoutePaths.materials);
+                context.go(RoutePaths.people);
               },
             ),
+
+            // Menu Option: My Profile
             ListTile(
-              leading: const Icon(Icons.inventory_2_outlined, color: AppColors.saffronPrimary),
-              title: const Text('Inventory & Stock Levels (ମହଜୁଦ)'),
-              subtitle: const Text('State, district & kendra stock'),
+              leading: const Icon(Icons.person_outline, color: AppColors.saffronPrimary),
+              title: const Text('My Profile (ପ୍ରୋଫାଇଲ୍)'),
+              subtitle: const Text('Edit personal details & seva info'),
               onTap: () {
                 Navigator.pop(context);
-                context.go(RoutePaths.materialStock);
+                context.go(RoutePaths.profile);
               },
             ),
+
+            // Menu Option: My PSSM ID Card
             ListTile(
-              leading: const Icon(Icons.outbox_outlined, color: AppColors.saffronPrimary),
-              title: const Text('Requisitions & Dispatches (ଅନୁରୋଧ)'),
-              subtitle: const Text('Submit & track material requests'),
+              leading: const Icon(Icons.badge_outlined, color: AppColors.saffronPrimary),
+              title: const Text('My PSSM ID Card (ପରିଚୟ ପତ୍ର)'),
+              subtitle: const Text('Digital member identity card'),
               onTap: () {
                 Navigator.pop(context);
-                context.go(RoutePaths.materialRequests);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.history_outlined, color: AppColors.saffronPrimary),
-              title: const Text('Movement History (ଚଳନ ବିବରଣୀ)'),
-              subtitle: const Text('Dispatches, receipts & adjustments'),
-              onTap: () {
-                Navigator.pop(context);
-                context.go(RoutePaths.materialTransactions);
+                context.go(RoutePaths.idCard);
               },
             ),
           ],
 
           // -------------------------------------------------------------------
-          // Core-Team & Administrative Operations Area
-          // STRICT RULE: Only visible to State Admins or permitted Reviewers
+          // Administrative & District Lead Operations Area
           // -------------------------------------------------------------------
-          if (currentUser != null && (currentUser.isStateAdmin || currentUser.canReviewApplications)) ...[
+          if (currentUser != null && currentUser.canApproveCenterIncharges) ...[
             const Divider(),
-            if (currentUser.isStateAdmin) ...[
+            if (currentUser.role?.canApproveReports == true) ...[
               ListTile(
                 leading: const Icon(Icons.admin_panel_settings_outlined, color: AppColors.alertError),
-                title: const Text('State Admin Queue'),
-                subtitle: const Text('Approvals, roles & analytics'),
+                title: Text(currentUser.isStateAdmin ? 'State Admin Queue' : 'Prachar Approval Queue'),
+                subtitle: Text(currentUser.isStateAdmin ? 'Approvals, roles & analytics' : 'Review reports in your district'),
                 onTap: () {
                   Navigator.pop(context);
                   context.go(RoutePaths.admin);
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.manage_accounts_outlined, color: AppColors.saffronDark),
-                title: const Text('Manage Users & Roles'),
-                subtitle: const Text('Roles, districts & onboarding'),
-                onTap: () {
-                  Navigator.pop(context);
-                  context.go(RoutePaths.adminUsers);
-                },
-              ),
+            ],
+            if (currentUser.isStateAdmin) ...[
               ListTile(
                 leading: const Icon(Icons.verified_user_outlined, color: AppColors.saffronPrimary),
                 title: const Text('District Lead Management'),
@@ -489,31 +559,60 @@ class AppScaffold extends ConsumerWidget {
               ),
             ],
             ListTile(
-              leading: const Icon(Icons.inbox_outlined, color: AppColors.saffronPrimary),
-              title: const Text('Public Applications (ଅନୁରୋଧ)'),
-              subtitle: const Text('Review public interest enquiries'),
+              leading: const Icon(Icons.manage_accounts_outlined, color: AppColors.saffronDark),
+              title: Text(
+                currentUser.isStateAdmin
+                    ? 'Manage Users & Roles'
+                    : 'Manage Centre In-charges',
+              ),
+              subtitle: Text(
+                currentUser.isStateAdmin
+                    ? 'Roles, districts & approvals'
+                    : 'Approve & assign In-charges in your district',
+              ),
               onTap: () {
                 Navigator.pop(context);
-                context.go(RoutePaths.adminApplications);
+                context.go(RoutePaths.adminUsers);
               },
             ),
           ],
 
           const Divider(),
 
-          // Sign Out Action
-          ListTile(
-            leading: const Icon(Icons.logout_rounded, color: AppColors.alertError),
-            title: const Text('Sign Out'),
-            subtitle: const Text('Clear session and return to login'),
-            onTap: () async {
-              Navigator.pop(context);
-              await ref.read(authServiceProvider).signOut();
-              if (context.mounted) {
+          if (isPublicVisitor) ...[
+            ListTile(
+              leading: const Icon(Icons.login_rounded, color: AppColors.saffronPrimary),
+              title: const Text('Coordinator Sign In'),
+              subtitle: const Text('Sign in to manage Kendras & reports'),
+              onTap: () {
+                Navigator.pop(context);
                 context.go(RoutePaths.login);
-              }
-            },
-          ),
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.person_add_alt_1_outlined, color: AppColors.meditationGreen),
+              title: const Text('Join as Volunteer / Lead'),
+              subtitle: const Text('Register a new coordinator account'),
+              onTap: () {
+                Navigator.pop(context);
+                context.go(RoutePaths.signup);
+              },
+            ),
+          ] else ...[
+            // Sign Out Action
+            ListTile(
+              leading: const Icon(Icons.logout_rounded, color: AppColors.alertError),
+              title: const Text('Sign Out'),
+              subtitle: const Text('Clear session and return to public portal'),
+              onTap: () async {
+                Navigator.pop(context);
+                await ref.read(authServiceProvider).signOut();
+                if (context.mounted) {
+                  context.go(RoutePaths.dashboard);
+                }
+              },
+            ),
+          ],
 
           const Divider(),
 
@@ -521,7 +620,7 @@ class AppScaffold extends ConsumerWidget {
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
             child: Text(
-              'Phase 8: Materials & Distribution Management\n${AppConstants.appVersion}',
+              'PSSM Odisha Dhyan Pracharak\n${AppConstants.appVersion}',
               style: TextStyle(fontSize: 11, color: AppColors.textTertiary),
             ),
           ),

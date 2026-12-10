@@ -84,9 +84,13 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
   }
 
   AdminUsersFilter get _currentFilter {
+    final currentUser = ref.read(currentUserProfileProvider).valueOrNull;
+    final scopedDistrict = (currentUser != null && !currentUser.isStateAdmin)
+        ? currentUser.assignedDistrict
+        : (_selectedDistrict == 'All Districts' ? null : _selectedDistrict);
     return AdminUsersFilter(
       searchQuery: _searchQuery.trim().isEmpty ? null : _searchQuery.trim(),
-      district: _selectedDistrict == 'All Districts' ? null : _selectedDistrict,
+      district: scopedDistrict,
       role: _selectedRoleFilter,
       accountStatus: _selectedAccountStatusFilter,
       sortBy: _selectedSortBy,
@@ -781,13 +785,13 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> with Single
   Widget build(BuildContext context) {
     final userProfileAsync = ref.watch(currentUserProfileProvider);
     final currentUser = userProfileAsync.valueOrNull;
-    final isStateAdmin = currentUser?.isStateAdmin == true;
+    final canAccess = currentUser != null && currentUser.canApproveCenterIncharges;
     final isDemo = ref.watch(isDemoModeProvider);
 
     // -------------------------------------------------------------------------
-    // 1. Permission Guard: Only active State Admins can access this area
+    // 1. Permission Guard: State Admins & District Leads (for In-charges)
     // -------------------------------------------------------------------------
-    if (!isStateAdmin || currentUser == null) {
+    if (!canAccess) {
       return AppScaffold(
         title: 'Manage Users & Roles',
         child: Center(

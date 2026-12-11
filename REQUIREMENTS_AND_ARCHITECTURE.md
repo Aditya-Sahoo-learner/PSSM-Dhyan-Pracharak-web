@@ -68,7 +68,7 @@
 
 ## 5. Public Portal & Privacy Boundaries
 
-1. **Public Entry at `/`:** Unauthenticated visitors land on the Public Directory at `/` (Kendras, Events, Districts) with a **Coordinator Login** button in the header (`app_router.dart` must allow `anon` access to `/`, `/districts`, `/districts/detail`, `/centers`, `/centers/detail`, `/events`, `/events/detail`).
+1. **Public Entry at `/`:** Unauthenticated visitors land on the **Public Community Feed** at `/` (Announcements, Online/Offline Events, Approved Prachar Highlights, plus quick links to Kendras, Districts, and Coordinator Sign In). See [COMMUNITY_FEED_SPEC.md](file:///c:/Users/USER/Documents/dhyanajoga/COMMUNITY_FEED_SPEC.md) for the full Feed specification.
 2. **Strict PII Privacy:**
    * **Visible to `anon`:** Only official Kendra/District contact fields (`centers.contact_number`, `centers.email`, `districts.contact_number`, `districts.email`).
    * **Never visible to `anon`:** `profiles.phone`, `profiles.email`, `profiles.address`, `profiles.bio`, `prachar_reports`, `admin_audit_log`, or `district_lead_applications`.

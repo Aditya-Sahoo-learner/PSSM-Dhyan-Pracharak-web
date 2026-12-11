@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_dimensions.dart';
@@ -149,6 +150,59 @@ class EventDetailScreen extends ConsumerWidget {
                       effectiveEvent.title,
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
                     ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        Chip(
+                          avatar: Icon(
+                            effectiveEvent.deliveryMode == 'online'
+                                ? Icons.videocam_rounded
+                                : (effectiveEvent.deliveryMode == 'hybrid'
+                                    ? Icons.hub_rounded
+                                    : Icons.temple_buddhist_rounded),
+                            size: 16,
+                            color: AppColors.saffronDark,
+                          ),
+                          label: Text(
+                            effectiveEvent.deliveryMode == 'online'
+                                ? 'Online Session'
+                                : (effectiveEvent.deliveryMode == 'hybrid' ? 'Hybrid (In-Person + Online)' : 'In-Person Kendra'),
+                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        Chip(
+                          avatar: const Icon(Icons.translate_rounded, size: 16, color: AppColors.meditationGreen),
+                          label: Text(
+                            effectiveEvent.eventLanguage.toUpperCase(),
+                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    ),
+                    if (effectiveEvent.hasMeetingLink && (effectiveEvent.isScheduled || effectiveEvent.isOngoing)) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.meditationGreen,
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: const Icon(Icons.video_call_rounded),
+                          label: const Text('Join Online Session'),
+                          onPressed: () async {
+                            final uri = Uri.tryParse(effectiveEvent.meetingUrl!.trim());
+                            if (uri != null) {
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
                     const Divider(height: 24),
 
                     // Date & Time

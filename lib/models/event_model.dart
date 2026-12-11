@@ -35,6 +35,10 @@ class EventModel {
   final int? actualAttendees;
   final String status;
   final String? description;
+  final String deliveryMode; // 'offline', 'online', 'hybrid'
+  final String? meetingUrl;
+  final String? meetingPlatform; // 'zoom', 'google_meet', 'youtube', 'other'
+  final String eventLanguage; // 'odia', 'hindi', 'english', 'multilingual'
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -55,6 +59,10 @@ class EventModel {
     this.actualAttendees,
     this.status = AppConstants.eventScheduled,
     this.description,
+    this.deliveryMode = 'offline',
+    this.meetingUrl,
+    this.meetingPlatform,
+    this.eventLanguage = 'odia',
     this.createdAt,
     this.updatedAt,
   });
@@ -63,6 +71,12 @@ class EventModel {
   bool get isOngoing => status == AppConstants.eventOngoing;
   bool get isCompleted => status == AppConstants.eventCompleted;
   bool get isCancelled => status == AppConstants.eventCancelled;
+  bool get isOnline => deliveryMode == 'online';
+  bool get isHybrid => deliveryMode == 'hybrid';
+  bool get hasMeetingLink =>
+      (deliveryMode == 'online' || deliveryMode == 'hybrid') &&
+      meetingUrl != null &&
+      meetingUrl!.trim().isNotEmpty;
 
   /// True if the event date is today or in the future
   bool get isUpcoming {
@@ -104,6 +118,10 @@ class EventModel {
       actualAttendees: (map['actual_attendees'] as num?)?.toInt(),
       status: map['status'] as String? ?? AppConstants.eventScheduled,
       description: map['description'] as String?,
+      deliveryMode: map['delivery_mode'] as String? ?? 'offline',
+      meetingUrl: map['meeting_url'] as String?,
+      meetingPlatform: map['meeting_platform'] as String?,
+      eventLanguage: map['event_language'] as String? ?? 'odia',
       createdAt: map['created_at'] != null ? DateTime.tryParse(map['created_at'] as String) : null,
       updatedAt: map['updated_at'] != null ? DateTime.tryParse(map['updated_at'] as String) : null,
     );
@@ -126,6 +144,12 @@ class EventModel {
       if (actualAttendees != null) 'actual_attendees': actualAttendees,
       'status': status,
       'description': description?.trim().isEmpty == true ? null : description?.trim(),
+      'delivery_mode': deliveryMode,
+      'meeting_url': (deliveryMode == 'offline' || meetingUrl?.trim().isEmpty == true)
+          ? null
+          : meetingUrl?.trim(),
+      'meeting_platform': (deliveryMode == 'offline') ? null : meetingPlatform,
+      'event_language': eventLanguage,
     };
   }
 
@@ -146,6 +170,10 @@ class EventModel {
     int? actualAttendees,
     String? status,
     String? description,
+    String? deliveryMode,
+    String? meetingUrl,
+    String? meetingPlatform,
+    String? eventLanguage,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -166,6 +194,10 @@ class EventModel {
       actualAttendees: actualAttendees ?? this.actualAttendees,
       status: status ?? this.status,
       description: description ?? this.description,
+      deliveryMode: deliveryMode ?? this.deliveryMode,
+      meetingUrl: meetingUrl ?? this.meetingUrl,
+      meetingPlatform: meetingPlatform ?? this.meetingPlatform,
+      eventLanguage: eventLanguage ?? this.eventLanguage,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

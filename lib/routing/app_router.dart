@@ -25,6 +25,8 @@ import '../config/env.dart';
 import '../features/admin/presentation/admin_district_leads_screen.dart';
 import '../features/admin/presentation/admin_screen.dart';
 import '../features/admin/presentation/admin_users_screen.dart';
+import '../features/announcements/presentation/announcement_form_screen.dart';
+import '../features/feed/presentation/feed_screen.dart';
 import '../features/auth/presentation/access_restricted_screen.dart';
 import '../features/auth/presentation/district_lead_status_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
@@ -47,6 +49,7 @@ import '../features/profile/presentation/id_card_screen.dart';
 import '../features/profile/presentation/my_profile_screen.dart';
 import '../features/splash/presentation/missing_configuration_screen.dart';
 import '../features/splash/presentation/splash_screen.dart';
+import '../models/announcement_model.dart';
 import '../models/app_user.dart';
 import '../models/center_model.dart';
 import '../models/district_model.dart';
@@ -72,6 +75,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       final path = state.uri.path;
       final isPublicDiscoveryRoute = path == RoutePaths.dashboard ||
+          path == RoutePaths.feed ||
           path == RoutePaths.centers ||
           path == RoutePaths.centerDetail ||
           path == RoutePaths.events ||
@@ -367,6 +371,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => EventDetailScreen(
           event: state.extra as EventModel?,
           eventId: state.uri.queryParameters['eventId'],
+        ),
+      ),
+
+      // 6d. Publish / Edit Official Announcement
+      GoRoute(
+        path: RoutePaths.addAnnouncement,
+        builder: (context, state) => const AnnouncementFormScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.feed,
+        builder: (context, state) => const FeedScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.editAnnouncement,
+        builder: (context, state) => AnnouncementFormScreen(
+          initialAnnouncement: state.extra as AnnouncementModel?,
         ),
       ),
 

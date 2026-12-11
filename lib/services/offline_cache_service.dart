@@ -6,12 +6,14 @@ import '../core/constants/app_constants.dart';
 import '../core/utils/app_logger.dart';
 import '../models/center_model.dart';
 import '../models/event_model.dart';
+import '../models/feed_item_model.dart';
 import '../models/prachar_report_model.dart';
 import 'prachar_service.dart';
 import 'storage_service.dart';
 
 const _cachedCentersKey = 'pssm_cached_centers_v1';
 const _cachedEventsKey = 'pssm_cached_events_v1';
+const _cachedFeedKey = 'pssm_cached_feed_v1';
 const _queuedPracharKey = 'pssm_queued_prachar_v1';
 
 class QueuedPhotoPayload {
@@ -124,6 +126,31 @@ class OfflineCacheService {
           .toList();
     } catch (e) {
       AppLogger.error('Failed to read cached events', e, null, 'OfflineCacheService');
+      return const [];
+    }
+  }
+
+  Future<void> cacheFeedItems(List<FeedItemModel> items) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final trimmed = items.take(20).map((e) => e.toCacheMap()).toList();
+      await prefs.setString(_cachedFeedKey, jsonEncode(trimmed));
+    } catch (e) {
+      AppLogger.error('Failed to cache feed items locally', e, null, 'OfflineCacheService');
+    }
+  }
+
+  Future<List<FeedItemModel>> getCachedFeedItems() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_cachedFeedKey);
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded
+          .map((e) => FeedItemModel.fromMap(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (e) {
+      AppLogger.error('Failed to read cached feed items', e, null, 'OfflineCacheService');
       return const [];
     }
   }

@@ -130,6 +130,7 @@ abstract class AppConstants {
   static const String profilePhotosBucket = 'profile-photos';
   static const String centerPhotosBucket = 'center-photos';
   static const String eventPhotosBucket = 'event-photos';
+  static const String announcementPhotosBucket = 'announcement-photos';
 
   // Photo limits (enforced client-side and at database level):
   static const int maxCenterPhotos = 6; // 1 primary + 5 additional

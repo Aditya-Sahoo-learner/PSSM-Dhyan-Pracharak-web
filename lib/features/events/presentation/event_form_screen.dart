@@ -59,6 +59,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   late TextEditingController _venueController;
   late TextEditingController _attendeesController;
   late TextEditingController _descriptionController;
+  late TextEditingController _meetingUrlController;
 
   late DateTime _selectedDate;
   TimeOfDay? _startTime;
@@ -68,6 +69,9 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   late String _selectedDistrict;
   String? _selectedCenterId;
   late String _selectedStatus;
+  late String _deliveryMode;
+  String? _meetingPlatform;
+  late String _eventLanguage;
 
   bool _isSaving = false;
   String? _errorMessage;
@@ -87,6 +91,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       text: event != null ? event.expectedAttendees.toString() : '50',
     );
     _descriptionController = TextEditingController(text: event?.description ?? '');
+    _meetingUrlController = TextEditingController(text: event?.meetingUrl ?? '');
 
     _selectedDate = event?.eventDate ?? DateTime.now().add(const Duration(days: 3));
 
@@ -107,6 +112,9 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     _selectedDistrict = event?.district ?? AppConstants.odishaDistricts.first;
     _selectedCenterId = event?.centerId;
     _selectedStatus = event?.status ?? AppConstants.eventScheduled;
+    _deliveryMode = event?.deliveryMode ?? 'offline';
+    _meetingPlatform = event?.meetingPlatform ?? 'zoom';
+    _eventLanguage = event?.eventLanguage ?? 'odia';
 
     if (event != null) {
       _savedEventId = event.id;
@@ -215,6 +223,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     _venueController.dispose();
     _attendeesController.dispose();
     _descriptionController.dispose();
+    _meetingUrlController.dispose();
     super.dispose();
   }
 
@@ -284,6 +293,12 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       expectedAttendees: expectedCount,
       status: _selectedStatus,
       description: _descriptionController.text.trim().isEmpty ? null : _descriptionController.text.trim(),
+      deliveryMode: _deliveryMode,
+      meetingUrl: _deliveryMode == 'offline' || _meetingUrlController.text.trim().isEmpty
+          ? null
+          : _meetingUrlController.text.trim(),
+      meetingPlatform: _deliveryMode == 'offline' ? null : _meetingPlatform,
+      eventLanguage: _eventLanguage,
     );
 
     try {
@@ -621,14 +636,81 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                 ),
               const SizedBox(height: 16),
 
+              // Delivery Mode & Language
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _deliveryMode,
+                      decoration: const InputDecoration(labelText: 'Mode *'),
+                      items: const [
+                        DropdownMenuItem(value: 'offline', child: Text('Offline (Kendra)')),
+                        DropdownMenuItem(value: 'online', child: Text('Online (Live)')),
+                        DropdownMenuItem(value: 'hybrid', child: Text('Hybrid (Both)')),
+                      ],
+                      onChanged: (v) => setState(() => _deliveryMode = v ?? 'offline'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _eventLanguage,
+                      decoration: const InputDecoration(labelText: 'Language *'),
+                      items: const [
+                        DropdownMenuItem(value: 'odia', child: Text('Odia (ଓଡ଼ିଆ)')),
+                        DropdownMenuItem(value: 'hindi', child: Text('Hindi (हिन्दी)')),
+                        DropdownMenuItem(value: 'english', child: Text('English')),
+                        DropdownMenuItem(value: 'multilingual', child: Text('Multilingual')),
+                      ],
+                      onChanged: (v) => setState(() => _eventLanguage = v ?? 'odia'),
+                    ),
+                  ),
+                ],
+              ),
+              if (_deliveryMode != 'offline') ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: _meetingPlatform ?? 'zoom',
+                  decoration: const InputDecoration(
+                    labelText: 'Online Platform',
+                    prefixIcon: Icon(Icons.video_call_outlined, color: AppColors.saffronPrimary),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'zoom', child: Text('Zoom')),
+                    DropdownMenuItem(value: 'google_meet', child: Text('Google Meet')),
+                    DropdownMenuItem(value: 'youtube', child: Text('YouTube Live')),
+                    DropdownMenuItem(value: 'other', child: Text('Other Link')),
+                  ],
+                  onChanged: (v) => setState(() => _meetingPlatform = v),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _meetingUrlController,
+                  decoration: const InputDecoration(
+                    labelText: 'Meeting / Stream URL *',
+                    hintText: 'https://zoom.us/j/... or https://meet.google.com/...',
+                    prefixIcon: Icon(Icons.link_rounded, color: AppColors.saffronPrimary),
+                  ),
+                  validator: (val) {
+                    if (_deliveryMode != 'offline' && (val == null || val.trim().isEmpty)) {
+                      return 'Enter the online meeting or stream URL';
+                    }
+                    return null;
+                  },
+                ),
+              ],
+              const SizedBox(height: 16),
+
               // Venue Field
               const Text('Venue / Location * (ସ୍ଥାନ)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
               const SizedBox(height: 6),
               TextFormField(
                 controller: _venueController,
-                decoration: const InputDecoration(
-                  hintText: 'e.g. Town Hall, Nuapada or Kendra Premises',
-                  prefixIcon: Icon(Icons.location_on, color: AppColors.saffronPrimary),
+                decoration: InputDecoration(
+                  hintText: _deliveryMode == 'online'
+                      ? 'e.g. Online via Zoom / YouTube Live'
+                      : 'e.g. Town Hall, Nuapada or Kendra Premises',
+                  prefixIcon: const Icon(Icons.location_on, color: AppColors.saffronPrimary),
                 ),
                 validator: (val) {
                   if (val == null || val.trim().isEmpty) {

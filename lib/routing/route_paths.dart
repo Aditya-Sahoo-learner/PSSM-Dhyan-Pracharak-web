@@ -31,6 +31,9 @@ abstract class RoutePaths {
   static const String eventDetail = '/events/detail'; // Event detail and photo gallery
   static const String addEvent = '/events/new'; // Schedule a new meditation event
   static const String editEvent = '/events/edit'; // Edit an existing event
+  static const String addAnnouncement = '/announcements/new'; // Publish an official announcement
+  static const String editAnnouncement = '/announcements/edit'; // Edit an announcement
+  static const String feed = '/feed'; // Community Feed
   static const String people = '/people'; // Directory of Masters and Volunteers
   static const String profile = '/profile'; // My Profile screen (edit personal details)
   static const String idCard = '/id-card'; // My PSSM ID Card (Digital Member Identity)

@@ -454,6 +454,16 @@ class AppScaffold extends ConsumerWidget {
             },
           ),
 
+          // Menu Option: Community Feed
+          ListTile(
+            leading: const Icon(Icons.dynamic_feed_rounded, color: AppColors.saffronPrimary),
+            title: Text(s.communityFeed),
+            onTap: () {
+              Navigator.pop(context);
+              context.go(RoutePaths.feed);
+            },
+          ),
+
           // Menu Option: Centers / Kendras
           ListTile(
             leading: const Icon(Icons.temple_buddhist_outlined, color: AppColors.saffronPrimary),
@@ -536,6 +546,15 @@ class AppScaffold extends ConsumerWidget {
           // -------------------------------------------------------------------
           if (currentUser != null && currentUser.canApproveCenterIncharges) ...[
             const Divider(),
+            ListTile(
+              leading: const Icon(Icons.campaign_rounded, color: AppColors.saffronPrimary),
+              title: const Text('Post Announcement'),
+              subtitle: const Text('Publish notice to Community Feed'),
+              onTap: () {
+                Navigator.pop(context);
+                context.go(RoutePaths.addAnnouncement);
+              },
+            ),
             if (currentUser.role?.canApproveReports == true) ...[
               ListTile(
                 leading: const Icon(Icons.admin_panel_settings_outlined, color: AppColors.alertError),

@@ -37,10 +37,12 @@ import '../../../models/user_role.dart';
 import '../../../routing/route_paths.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/district_lead_service.dart';
+import '../../../services/feed_service.dart';
 import '../../../services/prachar_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_scaffold.dart';
 import '../../../shared/widgets/role_badge.dart';
+import '../../feed/presentation/widgets/feed_stream_section.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
@@ -87,6 +89,7 @@ class DashboardScreen extends ConsumerWidget {
           if (isStateAdmin) {
             ref.invalidate(pendingDistrictLeadAppsCountProvider);
           }
+          await ref.read(feedControllerProvider.notifier).refresh();
         },
         child: ListView(
           padding: AppDimensions.screenPadding,
@@ -420,6 +423,31 @@ class DashboardScreen extends ConsumerWidget {
             // -------------------------------------------------------------------
             _buildRoleSpecificOperations(context, userRole, isStateAdmin, userDistrict, user),
             const SizedBox(height: 24),
+
+            // -------------------------------------------------------------------
+            // Community Feed Preview
+            // -------------------------------------------------------------------
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  ref.watch(appStringsProvider).communityFeed,
+                  style: const TextStyle(
+                    fontSize: 16.0,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => context.go(RoutePaths.feed),
+                  icon: const Icon(Icons.dynamic_feed_rounded, size: 16),
+                  label: Text(ref.watch(appStringsProvider).viewFullFeed),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const FeedStreamSection(maxPreviewItems: 5),
+            const SizedBox(height: 24),
           ],
         ),
       ),
@@ -431,127 +459,122 @@ class DashboardScreen extends ConsumerWidget {
     return AppScaffold(
       title: s.appTitle,
       showBackButton: false,
-      child: ListView(
-        padding: AppDimensions.screenPadding,
-        children: [
-          Card(
-            color: AppColors.saffronContainer,
-            child: Padding(
-              padding: AppDimensions.cardPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.portalHeadline,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.onSaffronContainer,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    s.portalDescription,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      color: AppColors.onSaffronContainer,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    children: [
-                      AppButton(
-                        label: s.browseKendras,
-                        icon: Icons.temple_buddhist_rounded,
-                        onPressed: () => context.go(RoutePaths.centers),
+      child: RefreshIndicator(
+        onRefresh: () => ref.read(feedControllerProvider.notifier).refresh(),
+        child: ListView(
+          padding: AppDimensions.screenPadding,
+          children: [
+            Card(
+              color: AppColors.saffronContainer,
+              child: Padding(
+                padding: AppDimensions.cardPadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.portalHeadline,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.onSaffronContainer,
                       ),
-                      AppButton(
-                        label: s.upcomingEvents,
-                        icon: Icons.event_rounded,
-                        isOutlined: true,
-                        onPressed: () => context.go(RoutePaths.events),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _buildMetricCard(
-                  title: 'Dhyana Kendras',
-                  value: 'Explore',
-                  subtitle: 'Active meditation centers',
-                  icon: Icons.temple_buddhist_rounded,
-                  color: AppColors.saffronPrimary,
-                  onTap: () => context.go(RoutePaths.centers),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _buildMetricCard(
-                  title: '30 Districts',
-                  value: 'Odisha',
-                  subtitle: 'District-wise directory',
-                  icon: Icons.map_rounded,
-                  color: AppColors.meditationGreen,
-                  onTap: () => context.go(RoutePaths.districts),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Card(
-            color: AppColors.surfaceLight,
-            child: Padding(
-              padding: AppDimensions.cardPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Are you a Pyramid Master or Coordinator?',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Sign in or register to submit field Prachar reports, manage your Kendra, or coordinate district activities.',
-                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: AppButton(
-                          label: 'Coordinator Sign In',
-                          icon: Icons.login_rounded,
-                          onPressed: () => context.go(RoutePaths.login),
+                    const SizedBox(height: 6),
+                    Text(
+                      s.portalDescription,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        color: AppColors.onSaffronContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        AppButton(
+                          label: s.browseKendras,
+                          icon: Icons.temple_buddhist_rounded,
+                          onPressed: () => context.go(RoutePaths.centers),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: AppButton(
-                          label: 'Sign Up',
-                          icon: Icons.person_add_alt_1_rounded,
+                        AppButton(
+                          label: s.upcomingEvents,
+                          icon: Icons.event_rounded,
                           isOutlined: true,
-                          onPressed: () => context.go(RoutePaths.signup),
+                          onPressed: () => context.go(RoutePaths.events),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                        AppButton(
+                          label: s.navDistricts,
+                          icon: Icons.map_rounded,
+                          isOutlined: true,
+                          onPressed: () => context.go(RoutePaths.districts),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: 16),
+            Text(
+              s.communityFeed,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const FeedStreamSection(),
+            const SizedBox(height: 16),
+            Card(
+              color: AppColors.surfaceLight,
+              child: Padding(
+                padding: AppDimensions.cardPadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Are you a Pyramid Master or Coordinator?',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Sign in or register to submit field Prachar reports, manage your Kendra, or coordinate district activities.',
+                      style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppButton(
+                            label: 'Coordinator Sign In',
+                            icon: Icons.login_rounded,
+                            onPressed: () => context.go(RoutePaths.login),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: AppButton(
+                            label: 'Sign Up',
+                            icon: Icons.person_add_alt_1_rounded,
+                            isOutlined: true,
+                            onPressed: () => context.go(RoutePaths.signup),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+          ],
+        ),
       ),
     );
   }
@@ -654,10 +677,10 @@ class DashboardScreen extends ConsumerWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: AppButton(
-                  label: 'District Leads',
-                  icon: Icons.verified_user,
+                  label: 'Post Notice',
+                  icon: Icons.campaign,
                   isOutlined: true,
-                  onPressed: () => context.go(RoutePaths.adminDistrictLeads),
+                  onPressed: () => context.go(RoutePaths.addAnnouncement),
                 ),
               ),
             ],
@@ -802,11 +825,26 @@ class DashboardScreen extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 8),
-          AppButton(
-            label: 'Approve & Assign Centre In-charges',
-            icon: Icons.manage_accounts,
-            isOutlined: true,
-            onPressed: () => context.go(RoutePaths.adminUsers),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'In-charges',
+                  icon: Icons.manage_accounts,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.adminUsers),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'Post Notice',
+                  icon: Icons.campaign,
+                  isOutlined: true,
+                  onPressed: () => context.go(RoutePaths.addAnnouncement),
+                ),
+              ),
+            ],
           ),
         ],
       );

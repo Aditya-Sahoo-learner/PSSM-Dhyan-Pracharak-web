@@ -211,4 +211,41 @@ class AppStrings {
         return _pick(en: 'Draft', or: 'ଖସଡ଼ା', hi: 'ड्राफ्ट');
     }
   }
+
+  // Community Feed
+  String get communityFeed => _pick(
+        en: 'Community Feed',
+        or: 'ସମୁଦାୟ ଫିଡ୍',
+        hi: 'सामुदायिक फ़ीड',
+      );
+  String get viewFullFeed => _pick(
+        en: 'View Full Feed',
+        or: 'ସମ୍ପୂର୍ଣ୍ଣ ଫିଡ୍ ଦେଖନ୍ତୁ',
+        hi: 'पूरा फ़ीड देखें',
+      );
+  String get allOdisha => _pick(en: 'All Odisha', or: 'ସାରା ଓଡ଼ିଶା', hi: 'पूरा ओडिशा');
+  String get myDistrict => _pick(en: 'My District', or: 'ମୋ ଜିଲ୍ଲା', hi: 'मेरा जिला');
+  String get filterAll => _pick(en: 'All', or: 'ସବୁ', hi: 'सभी');
+  String get filterAnnouncements => _pick(en: 'Announcements', or: 'ଘୋଷଣା', hi: 'घोषणाएं');
+  String get filterOnlineEvents => _pick(en: 'Online Events', or: 'ଅନଲାଇନ୍ କାର୍ଯ୍ୟକ୍ରମ', hi: 'ऑनलाइन कार्यक्रम');
+  String get filterOfflineKendras => _pick(en: 'Offline Kendras', or: 'ଅଫଲାଇନ୍ କେନ୍ଦ୍ର', hi: 'ऑफ़लाइन केंद्र');
+  String get filterPrachar => _pick(en: 'Prachar Stories', or: 'ପ୍ରଚାର କାହାଣୀ', hi: 'प्रचार कहानियां');
+  String get pinnedLabel => _pick(en: 'Pinned', or: 'ପିନ୍ ହୋଇଛି', hi: 'पिन किया गया');
+  String get atmavandan => _pick(en: 'Atmavandan', or: 'ଆତ୍ମବନ୍ଦନ', hi: 'आत्मवंदन');
+  String get imAttending => _pick(en: "I'm Attending", or: 'ମୁଁ ଯୋଗଦେବି', hi: 'मैं भाग लूंगा');
+  String get attendingLabel => _pick(en: 'Attending', or: 'ଯୋଗଦେଉଛନ୍ତି', hi: 'भाग ले रहे हैं');
+  String get whosAttending => _pick(en: "Who's Attending", or: 'କିଏ ଯୋଗଦେଉଛନ୍ତି', hi: 'कौन भाग ले रहा है');
+  String get shareWhatsApp => _pick(en: 'Share', or: 'ସେୟାର', hi: 'शेयर');
+  String get joinOnline => _pick(en: 'Join Online', or: 'ଅନଲାଇନ୍ ଯୋଗଦିଅନ୍ତୁ', hi: 'ऑनलाइन जुड़ें');
+  String get loadMore => _pick(en: 'Load More', or: 'ଆହୁରି ଦେଖନ୍ତୁ', hi: 'और देखें');
+  String get feedEmpty => _pick(
+        en: 'No updates match this filter yet.',
+        or: 'ଏହି ଫିଲ୍ଟର୍ ପାଇଁ କୌଣସି ଅପଡେଟ୍ ନାହିଁ।',
+        hi: 'इस फ़िल्टर के लिए अभी कोई अपडेट नहीं है।',
+      );
+  String get cachedFeedNotice => _pick(
+        en: 'Showing offline cached feed. Connect to refresh.',
+        or: 'ଅଫଲାଇନ୍ କ୍ୟାସ୍ ଫିଡ୍ ଦେଖାଯାଉଛି। ରିଫ୍ରେସ୍ କରିବାକୁ ଇଣ୍ଟରନେଟ୍ ସଂଯୋଗ କରନ୍ତୁ।',
+        hi: 'ऑफ़लाइन कैश फ़ीड दिखाया जा रहा है। रिफ्रेश करने के लिए इंटरनेट से जुड़ें।',
+      );
 }

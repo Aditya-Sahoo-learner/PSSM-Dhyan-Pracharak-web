@@ -35,6 +35,9 @@ dependencies:
   # Pure Dart image compression, resizing, and format conversion
   image: ^4.12.0
 
+  # Launch external meeting / map / WhatsApp links cleanly
+  url_launcher: ^6.3.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

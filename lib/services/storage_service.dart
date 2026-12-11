@@ -153,6 +153,12 @@ final signedEventPhotoUrlProvider = FutureProvider.family<String?, String>((ref,
   return storageService.getSignedEventPhotoUrl(storagePath);
 });
 
+final signedAnnouncementPhotoUrlProvider = FutureProvider.family<String?, String>((ref, storagePath) async {
+  if (storagePath.trim().isEmpty) return null;
+  final storageService = ref.read(storageServiceProvider);
+  return storageService.getSignedAnnouncementPhotoUrl(storagePath);
+});
+
 class StorageService {
   final SupabaseClient? _client;
   final Ref _ref;
@@ -700,6 +706,85 @@ class StorageService {
       await _client.storage.from(AppConstants.eventPhotosBucket).remove([storagePath]);
     } catch (e) {
       AppLogger.error('Error deleting event photo $storagePath from storage', e, null, 'StorageService');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 11. UPLOAD & SIGNED URL FOR ANNOUNCEMENT FLYER PHOTOS
+  // ---------------------------------------------------------------------------
+  Future<String> uploadAnnouncementPhoto({
+    required Uint8List imageBytes,
+    required String extension,
+  }) async {
+    final currentUser = await _ref.read(currentUserProfileProvider.future);
+    final authorId = currentUser?.id ?? '';
+    if (authorId.isEmpty) {
+      throw const AuthFailure('You must be signed in to upload announcement flyers.');
+    }
+
+    final ext = (extension == 'png' || extension == 'webp') ? extension : 'jpg';
+    final uuid = generateUuidV4();
+
+    if (_isDemoMode || _client == null) {
+      final path = '$authorId/$uuid.$ext';
+      _demoImageCache[path] = imageBytes;
+      return path;
+    }
+
+    try {
+      final prepared = await _ensureCompressed(imageBytes, ext);
+      final storagePath = '$authorId/$uuid.${prepared.ext}';
+      final mimeType =
+          prepared.ext == 'png' ? 'image/png' : (prepared.ext == 'webp' ? 'image/webp' : 'image/jpeg');
+
+      await _client.storage.from(AppConstants.announcementPhotosBucket).uploadBinary(
+            storagePath,
+            prepared.bytes,
+            fileOptions: FileOptions(contentType: mimeType, upsert: true),
+          );
+      return storagePath;
+    } on StorageException catch (e) {
+      throw DatabaseFailure(
+        e.statusCode == '403'
+            ? 'Storage access denied: Only State Admins and District Leads can upload announcement flyers.'
+            : (e.message.isNotEmpty ? e.message : 'Announcement flyer upload failed.'),
+        code: e.statusCode,
+      );
+    } catch (e, stack) {
+      AppLogger.error('Unexpected error uploading announcement flyer', e, stack, 'StorageService');
+      throw const DatabaseFailure('Failed to upload announcement flyer. Please try again.');
+    }
+  }
+
+  Future<String?> getSignedAnnouncementPhotoUrl(
+    String storagePath, {
+    int expiresInSeconds = AppConstants.photoSignedUrlDurationSeconds,
+  }) async {
+    if (storagePath.trim().isEmpty) return null;
+    if (storagePath.startsWith('http://') || storagePath.startsWith('https://')) {
+      return storagePath;
+    }
+    if (_isDemoMode || _client == null) return null;
+    try {
+      return await _client.storage
+          .from(AppConstants.announcementPhotosBucket)
+          .createSignedUrl(storagePath, expiresInSeconds);
+    } catch (e) {
+      AppLogger.error('Error creating signed announcement photo URL for $storagePath', e, null, 'StorageService');
+      return null;
+    }
+  }
+
+  Future<void> deleteAnnouncementPhotoFromStorage(String storagePath) async {
+    if (storagePath.trim().isEmpty) return;
+    if (_isDemoMode || _client == null) {
+      _demoImageCache.remove(storagePath);
+      return;
+    }
+    try {
+      await _client.storage.from(AppConstants.announcementPhotosBucket).remove([storagePath]);
+    } catch (e) {
+      AppLogger.error('Error deleting announcement photo $storagePath from storage', e, null, 'StorageService');
     }
   }
 }

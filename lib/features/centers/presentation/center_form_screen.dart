@@ -330,6 +330,7 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
     final centersService = ref.read(centersServiceProvider);
 
     bool hasAnyFailure = false;
+    String? firstError;
 
     for (var i = 0; i < _pendingPhotos.length; i++) {
       final item = _pendingPhotos[i];
@@ -360,9 +361,11 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
         });
       } catch (e) {
         hasAnyFailure = true;
+        final msg = e.toString().replaceAll('Exception: ', '').replaceAll('DatabaseFailure: ', '');
+        firstError ??= msg;
         setState(() {
           item.uploadState = PhotoUploadState.failed;
-          item.error = e.toString().replaceAll('Exception: ', '');
+          item.error = msg;
         });
       }
     }
@@ -371,14 +374,23 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
     ref.invalidate(centerPhotosProvider(centerId));
 
     if (!mounted) return;
-    setState(() => _isSaving = false);
+    setState(() {
+      _isSaving = false;
+      if (hasAnyFailure && firstError != null) {
+        _errorMessage = 'Photo upload failed: $firstError';
+      }
+    });
 
     if (hasAnyFailure) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Kendra saved, but some photos failed to upload. Tap "Retry" on failed photos.'),
+        SnackBar(
+          content: Text(
+            firstError != null
+                ? 'Kendra saved, but photo upload failed: $firstError'
+                : 'Kendra saved, but some photos failed to upload. Tap "Retry" on failed photos.',
+          ),
           backgroundColor: AppColors.alertWarning,
-          duration: Duration(seconds: 4),
+          duration: const Duration(seconds: 6),
         ),
       );
     } else {
@@ -431,10 +443,21 @@ class _CenterFormScreenState extends ConsumerState<CenterFormScreen> {
         );
       }
     } catch (e) {
+      final msg = e.toString().replaceAll('Exception: ', '').replaceAll('DatabaseFailure: ', '');
       setState(() {
         item.uploadState = PhotoUploadState.failed;
-        item.error = e.toString().replaceAll('Exception: ', '');
+        item.error = msg;
+        _errorMessage = 'Photo upload failed: $msg';
       });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Photo retry failed: $msg'),
+            backgroundColor: AppColors.alertError,
+            duration: const Duration(seconds: 6),
+          ),
+        );
+      }
     }
   }
 

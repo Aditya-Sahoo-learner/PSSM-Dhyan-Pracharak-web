@@ -203,6 +203,22 @@ class EventDetailScreen extends ConsumerWidget {
                         ),
                       ),
                     ],
+                    if (effectiveEvent.hasRegistrationLink) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.app_registration_rounded),
+                          label: const Text('Register / Enrol'),
+                          onPressed: () async {
+                            final uri = Uri.tryParse(effectiveEvent.registrationUrl!.trim());
+                            if (uri != null) {
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
                     const Divider(height: 24),
 
                     // Date & Time

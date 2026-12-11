@@ -62,11 +62,20 @@ class FeedCard extends ConsumerWidget {
             if (item.isEvent) _buildEventDetails(context, s),
             if (item.isPrachar) _buildPracharImpact(),
             if (item.photoUrls.isNotEmpty) _buildLazyPrimaryPhoto(context, ref),
-            if (item.isAnnouncement && item.actionUrl != null && item.actionUrl!.isNotEmpty) ...[
+            if ((item.isAnnouncement || item.isEvent) &&
+                item.actionUrl != null &&
+                item.actionUrl!.isNotEmpty) ...[
               const SizedBox(height: 10),
               OutlinedButton.icon(
-                icon: const Icon(Icons.open_in_new, size: 16),
-                label: Text(item.actionLabel?.isNotEmpty == true ? item.actionLabel! : 'Open Link'),
+                icon: Icon(
+                  item.isEvent ? Icons.app_registration_rounded : Icons.open_in_new,
+                  size: 16,
+                ),
+                label: Text(
+                  item.actionLabel?.isNotEmpty == true
+                      ? item.actionLabel!
+                      : (item.isEvent ? 'Register / Enrol' : 'Open Link'),
+                ),
                 onPressed: () => _launchExternal(item.actionUrl!),
               ),
             ],

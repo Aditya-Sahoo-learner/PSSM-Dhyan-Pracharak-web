@@ -35,6 +35,7 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../models/app_user.dart';
 import '../../../models/event_model.dart';
 import '../../../models/user_role.dart';
+import '../../../routing/route_paths.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/centers_service.dart';
 import '../../../services/events_service.dart';
@@ -60,6 +61,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   late TextEditingController _attendeesController;
   late TextEditingController _descriptionController;
   late TextEditingController _meetingUrlController;
+  late TextEditingController _registrationUrlController;
 
   late DateTime _selectedDate;
   TimeOfDay? _startTime;
@@ -92,6 +94,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     );
     _descriptionController = TextEditingController(text: event?.description ?? '');
     _meetingUrlController = TextEditingController(text: event?.meetingUrl ?? '');
+    _registrationUrlController = TextEditingController(text: event?.registrationUrl ?? '');
 
     _selectedDate = event?.eventDate ?? DateTime.now().add(const Duration(days: 3));
 
@@ -224,6 +227,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     _attendeesController.dispose();
     _descriptionController.dispose();
     _meetingUrlController.dispose();
+    _registrationUrlController.dispose();
     super.dispose();
   }
 
@@ -259,6 +263,14 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     }
   }
 
+  void _navigateBackOrToEvents() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(RoutePaths.events);
+    }
+  }
+
   Future<void> _handleSave({required AppUser? currentUser}) async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -272,6 +284,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     }
 
     final expectedCount = int.tryParse(_attendeesController.text.trim()) ?? 0;
+    final isOnlineOnly = _deliveryMode == 'online';
 
     setState(() {
       _isSaving = true;
@@ -282,8 +295,8 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       id: widget.initialEvent?.id ?? '',
       title: _titleController.text.trim(),
       district: effectiveDistrict,
-      centerId: _selectedCenterId,
-      venue: _venueController.text.trim(),
+      centerId: isOnlineOnly ? null : _selectedCenterId,
+      venue: isOnlineOnly ? 'Online' : _venueController.text.trim(),
       eventDate: _selectedDate,
       startTime: _startTime != null ? _formatTimeOfDay(_startTime!) : null,
       endTime: _endTime != null ? _formatTimeOfDay(_endTime!) : null,
@@ -299,6 +312,9 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
           : _meetingUrlController.text.trim(),
       meetingPlatform: _deliveryMode == 'offline' ? null : _meetingPlatform,
       eventLanguage: _eventLanguage,
+      registrationUrl: _registrationUrlController.text.trim().isEmpty
+          ? null
+          : _registrationUrlController.text.trim(),
     );
 
     try {
@@ -329,7 +345,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
               ),
             ),
           );
-          context.pop();
+          _navigateBackOrToEvents();
         }
       }
     } catch (e) {
@@ -409,7 +425,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
           ),
         ),
       );
-      context.pop();
+      _navigateBackOrToEvents();
     }
   }
 
@@ -648,7 +664,15 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                         DropdownMenuItem(value: 'online', child: Text('Online (Live)')),
                         DropdownMenuItem(value: 'hybrid', child: Text('Hybrid (Both)')),
                       ],
-                      onChanged: (v) => setState(() => _deliveryMode = v ?? 'offline'),
+                      onChanged: (v) {
+                        final mode = v ?? 'offline';
+                        setState(() {
+                          _deliveryMode = mode;
+                          if (mode == 'online') {
+                            _selectedCenterId = null;
+                          }
+                        });
+                      },
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -699,51 +723,79 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                   },
                 ),
               ],
+              if (_deliveryMode != 'online') ...[
+                const SizedBox(height: 16),
+
+                // Venue Field (Offline & Hybrid only)
+                const Text('Venue / Location * (ସ୍ଥାନ)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                const SizedBox(height: 6),
+                TextFormField(
+                  controller: _venueController,
+                  decoration: const InputDecoration(
+                    hintText: 'e.g. Town Hall, Nuapada or Kendra Premises',
+                    prefixIcon: Icon(Icons.location_on, color: AppColors.saffronPrimary),
+                  ),
+                  validator: (val) {
+                    if (_deliveryMode != 'online' && (val == null || val.trim().isEmpty)) {
+                      return 'Please enter the venue location';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 16),
+
+                // Optional Dhyana Kendra link (Offline & Hybrid only)
+                const Text('Associated Dhyana Kendra (ଐଚ୍ଛିକ କେନ୍ଦ୍ର)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String?>(
+                  isExpanded: true,
+                  initialValue: _selectedCenterId,
+                  decoration: const InputDecoration(
+                    hintText: 'Select Kendra (Optional)',
+                    prefixIcon: Icon(Icons.temple_buddhist, color: AppColors.saffronPrimary),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('None / Open Venue (କୌଣସି ନୁହେଁ)', style: TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+                    ),
+                    ...availableCenters.map((c) {
+                      return DropdownMenuItem<String?>(
+                        value: c.id,
+                        child: Text('${c.name} (${c.district})', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
+                      );
+                    }),
+                  ],
+                  onChanged: (val) => setState(() => _selectedCenterId = val),
+                ),
+              ],
               const SizedBox(height: 16),
 
-              // Venue Field
-              const Text('Venue / Location * (ସ୍ଥାନ)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+              // Optional Registration / Enrolment Form Link (All Events)
+              const Text(
+                'Registration / Enrolment Form Link (Optional)',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              ),
               const SizedBox(height: 6),
               TextFormField(
-                controller: _venueController,
-                decoration: InputDecoration(
-                  hintText: _deliveryMode == 'online'
-                      ? 'e.g. Online via Zoom / YouTube Live'
-                      : 'e.g. Town Hall, Nuapada or Kendra Premises',
-                  prefixIcon: const Icon(Icons.location_on, color: AppColors.saffronPrimary),
+                controller: _registrationUrlController,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  hintText: 'https://forms.gle/... (Google Form or registration link)',
+                  prefixIcon: Icon(Icons.app_registration_rounded, color: AppColors.saffronPrimary),
                 ),
                 validator: (val) {
-                  if (val == null || val.trim().isEmpty) {
-                    return 'Please enter the venue location';
+                  final trimmed = val?.trim() ?? '';
+                  if (trimmed.isEmpty) return null;
+                  final uri = Uri.tryParse(trimmed);
+                  if (uri == null ||
+                      !uri.hasScheme ||
+                      (uri.scheme != 'http' && uri.scheme != 'https') ||
+                      uri.host.isEmpty) {
+                    return 'Enter a valid http:// or https:// URL';
                   }
                   return null;
                 },
-              ),
-              const SizedBox(height: 16),
-
-              // Optional Dhyana Kendra link
-              const Text('Associated Dhyana Kendra (ଐଚ୍ଛିକ କେନ୍ଦ୍ର)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<String?>(
-                isExpanded: true,
-                initialValue: _selectedCenterId,
-                decoration: const InputDecoration(
-                  hintText: 'Select Kendra (Optional)',
-                  prefixIcon: Icon(Icons.temple_buddhist, color: AppColors.saffronPrimary),
-                ),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('None / Open Venue (କୌଣସି ନୁହେଁ)', style: TextStyle(fontSize: 14, color: AppColors.textSecondary)),
-                  ),
-                  ...availableCenters.map((c) {
-                    return DropdownMenuItem<String?>(
-                      value: c.id,
-                      child: Text('${c.name} (${c.district})', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
-                    );
-                  }),
-                ],
-                onChanged: (val) => setState(() => _selectedCenterId = val),
               ),
               const SizedBox(height: 16),
 
@@ -961,7 +1013,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                     const SizedBox(height: 10),
                     AppButton(
                       label: 'Cancel (ବାତିଲ)',
-                      onPressed: () => context.pop(),
+                      onPressed: _navigateBackOrToEvents,
                       isOutlined: true,
                     ),
                   ],

@@ -39,6 +39,7 @@ class EventModel {
   final String? meetingUrl;
   final String? meetingPlatform; // 'zoom', 'google_meet', 'youtube', 'other'
   final String eventLanguage; // 'odia', 'hindi', 'english', 'multilingual'
+  final String? registrationUrl;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -63,6 +64,7 @@ class EventModel {
     this.meetingUrl,
     this.meetingPlatform,
     this.eventLanguage = 'odia',
+    this.registrationUrl,
     this.createdAt,
     this.updatedAt,
   });
@@ -77,6 +79,8 @@ class EventModel {
       (deliveryMode == 'online' || deliveryMode == 'hybrid') &&
       meetingUrl != null &&
       meetingUrl!.trim().isNotEmpty;
+  bool get hasRegistrationLink =>
+      registrationUrl != null && registrationUrl!.trim().isNotEmpty;
 
   /// True if the event date is today or in the future
   bool get isUpcoming {
@@ -122,6 +126,7 @@ class EventModel {
       meetingUrl: map['meeting_url'] as String?,
       meetingPlatform: map['meeting_platform'] as String?,
       eventLanguage: map['event_language'] as String? ?? 'odia',
+      registrationUrl: map['registration_url'] as String?,
       createdAt: map['created_at'] != null ? DateTime.tryParse(map['created_at'] as String) : null,
       updatedAt: map['updated_at'] != null ? DateTime.tryParse(map['updated_at'] as String) : null,
     );
@@ -150,6 +155,8 @@ class EventModel {
           : meetingUrl?.trim(),
       'meeting_platform': (deliveryMode == 'offline') ? null : meetingPlatform,
       'event_language': eventLanguage,
+      'registration_url':
+          registrationUrl?.trim().isEmpty == true ? null : registrationUrl?.trim(),
     };
   }
 
@@ -174,6 +181,7 @@ class EventModel {
     String? meetingUrl,
     String? meetingPlatform,
     String? eventLanguage,
+    String? registrationUrl,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -198,6 +206,7 @@ class EventModel {
       meetingUrl: meetingUrl ?? this.meetingUrl,
       meetingPlatform: meetingPlatform ?? this.meetingPlatform,
       eventLanguage: eventLanguage ?? this.eventLanguage,
+      registrationUrl: registrationUrl ?? this.registrationUrl,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
